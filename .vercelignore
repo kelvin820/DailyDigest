@@ -1,0 +1,11 @@
+.git/
+.next/
+.runtime/
+.vercel/
+.workflow-data/
+node_modules/
+.pnpm-store/
+output/
+.env*
+*.tsbuildinfo
+docs/reference/
