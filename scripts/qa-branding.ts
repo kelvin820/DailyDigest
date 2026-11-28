@@ -24,7 +24,7 @@ try{
    await page.setViewportSize({width,height:1000});await page.goto(origin+'/?edition='+edition);
    await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode()));});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   assert.equal(await page.locator('.brand-home .brand-dark').count(),1);assert.equal(await page.locator('footer .brand-light').count(),1);
+   assert.equal(await page.locator('.brand-home .brand-dark').count(),1);assert.equal(await page.locator('footer .brand-dark').count(),1);
    assert.equal(await page.locator('.article').count(),4);
    assert.ok(await page.locator('.brand-home .brand-logo').evaluate((img:HTMLImageElement)=>img.naturalWidth>0));
    await page.screenshot({path:output+'/'+edition+'-'+width+'.png',fullPage:true});views.push({edition,width});
