@@ -1,3 +1,4 @@
+import {PDF_TEMPLATE_VERSION} from '../pdf/alternating-layout.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {z} from 'zod';
@@ -177,7 +178,7 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
       const start=Date.now(),reply=await run(),output={reply,ms:Date.now()-start,calls:1};
       await checkpoint(key,{status:'success',inputHash:hash(input),outputHash:hash(output),output});return output;
      }});
-    job.drafts=drafts;job.editions=editionKeys.map(edition=>{const c=editions[edition];return {schemaVersion:'1.0',issueDate:job.issueDate,revision:job.revision,edition,targetCefr:c.cefr,templateVersion:'newspaper-grid-2',storyCount:4,publishedAt:null,isDemo:false,reviewCopy:true,vocabularyPolicy:'tiered-v1',lengthPolicy:'advisory',readingRules:{min:c.min,max:c.max,avg:c.avg,maxSentence:c.sentenceMax},articles:drafts.filter(d=>d.edition===edition).map(d=>d.article!)};});
+    job.drafts=drafts;job.editions=editionKeys.map(edition=>{const c=editions[edition];return {schemaVersion:'1.0',issueDate:job.issueDate,revision:job.revision,edition,targetCefr:c.cefr,templateVersion:PDF_TEMPLATE_VERSION,storyCount:4,publishedAt:null,isDemo:false,reviewCopy:true,vocabularyPolicy:'tiered-v1',lengthPolicy:'advisory',readingRules:{min:c.min,max:c.max,avg:c.avg,maxSentence:c.sentenceMax},articles:drafts.filter(d=>d.edition===edition).map(d=>d.article!)};});
     job.reviews=drafts.flatMap(d=>{const r=d.assessment??job.reviews.find(r=>r.storyId===d.storyId&&r.edition===d.edition);return r?[{...r,storyId:d.storyId,edition:d.edition}]:[];});
    }
    job.editions.forEach(i=>editionSchema.parse(i));event(job,'三版稿件已儲存，開始製作 PDF');await saveJob(store,job);

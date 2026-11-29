@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {chromium} from 'playwright-core';
 import serverChromium from '@sparticuz/chromium';
 import {PDFDocument} from 'pdf-lib';
-import {renderPrint} from '../render.mjs';
+import {renderPrint,printStyles} from '../render.mjs';
 import {checkPrintLayout} from './print-checks.mjs';
 import {printPdfOptions} from './options.mjs';
 import {recoverClosedBrowser} from './browser-retry';
@@ -44,7 +44,7 @@ async function renderWebPdfsUnlocked(job:WebJob,edition:Edition,upload?:(path:st
       const asset=decodeURIComponent(url.pathname);if(asset.includes('..')||asset.includes('\\'))return route.abort();
       try{
        if(/^\/fonts\/[A-Za-z0-9-]+\.ttf$/.test(asset)){
-        const name=asset.endsWith('/NotoSans-Regular.ttf')||asset.endsWith('/NotoSansTC.ttf')?'NotoSansTC-Print.ttf':asset.split('/').at(-1)!;
+        const name=asset.endsWith('/NotoSansTC.ttf')||issue.storyCount!==4&&asset.endsWith('/NotoSans-Regular.ttf')?'NotoSansTC-Print.ttf':asset.split('/').at(-1)!;
         return route.fulfill({body:await file(resolve('public/fonts',name)),contentType:'font/ttf'});
        }
        if(asset==='/branding/dayday-wordmark-dark.png')return route.fulfill({body:await file(resolve('public/branding/dayday-wordmark-dark.png')),contentType:'image/png'});
@@ -58,12 +58,12 @@ async function renderWebPdfsUnlocked(job:WebJob,edition:Edition,upload?:(path:st
       return route.abort();
      });
      stage='LAYOUT';
-     await page.setContent('<!doctype html><html lang="zh-Hant"><head><base href="'+origin+'/"><meta charset="utf-8"><style>'+css+'</style></head><body>'+renderPrint(issue,mode)+'</body></html>',{waitUntil:'load'});
+     await page.setContent('<!doctype html><html lang="zh-Hant"><head><base href="'+origin+'/"><meta charset="utf-8"><style>'+printStyles(issue,mode,css)+'</style></head><body>'+renderPrint(issue,mode)+'</body></html>',{waitUntil:'load'});
      await checkPrintLayout(page,editions[edition].minPrintSize,4);
-     stage='OUTPUT';return await page.pdf({format:'A4',printBackground:true,preferCSSPageSize:true,...printPdfOptions(issue,mode)});
+     stage='OUTPUT';return await page.pdf({format:'A4',printBackground:true,preferCSSPageSize:true,...printPdfOptions(issue)});
     }finally{await context.close().catch(()=>{});}
    }),attempt=>console.warn('pdf_browser_retry',{jobId:job.id,edition,mode,attempt}));
-   const pages=(await PDFDocument.load(bytes)).getPageCount();if(pages<1||bytes.length>4_000_000)throw Error('PDF_SIZE_OR_PAGES');
+   const pages=(await PDFDocument.load(bytes)).getPageCount();if(pages!==2||bytes.length>4_000_000)throw Error('PDF_SIZE_OR_PAGES');
    stage='STORAGE';if(upload)await upload(path,bytes);else{
     const {error}=await serviceDatabase().storage.from('issue-files').upload(path,bytes,{contentType:'application/pdf',upsert:true});if(error)throw Error('PDF_STORAGE_FAILED');
    }

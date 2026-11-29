@@ -7,7 +7,7 @@ import {z} from 'zod';
 import { PDFDocument } from 'pdf-lib';
 import { editionKeys, editions } from '../config/editions';
 import { demoIssue } from '../fixtures/issue';
-import { renderPrint } from '../lib/render.mjs';
+import { renderPrint, printStyles } from '../lib/render.mjs';
 import { editionSchema, type EditionView } from '../lib/schemas/edition';
 import { hash } from '../lib/pipeline/state.mjs';
 import { localServer } from '../lib/pdf/local-server.mjs';
@@ -45,13 +45,13 @@ export async function renderIssues(issues: EditionView[], outDir: string, option
       for (const mode of ['color', 'ink'] as const) {
         const name = `DD_${issue.issueDate}_${issue.edition}_r${issue.revision}_${mode}`;
         await writeFile(resolve(outDir, name + '.html'), '<!doctype html><html lang="zh-Hant"><meta charset="utf-8">' +
-          '<style>' + css + '</style><body>' + renderPrint(issue, mode) + '</body></html>');
+          '<style>' + printStyles(issue,mode,css).replaceAll('/fonts/','fonts/') + '</style><body>' + renderPrint(issue, mode) + '</body></html>');
         await page.goto(`${server.origin}/${name}.html`);
         const layout = await checkPrintLayout(page, editions[issue.edition].minPrintSize, issue.storyCount ?? 8);
         const path = resolve(outDir, name + '.pdf');
-        const pdf = await page.pdf({path,format: 'A4', printBackground: true, preferCSSPageSize: true,...printPdfOptions(issue,mode)});
-        const pages=(await PDFDocument.load(pdf)).getPageCount();if(pages<1)throw Error('PDF_PAGE_COUNT');
-        results.push({ edition: issue.edition, mode, pages, pagination:issue.storyCount===4?'natural':'fixed',qualityValidated:quality[issues.indexOf(issue)], noOverflow: true,
+        const pdf = await page.pdf({path,format: 'A4', printBackground: true, preferCSSPageSize: true,...printPdfOptions(issue)});
+        const pages=(await PDFDocument.load(pdf)).getPageCount();if(pages<1||issue.storyCount===4&&pages!==2)throw Error('PDF_PAGE_COUNT');
+        results.push({ edition: issue.edition, mode, pages, pagination:'fixed',qualityValidated:quality[issues.indexOf(issue)], noOverflow: true,
           textVerified: false, fontsEmbedded: false, revision: issue.revision,
           issueDate: issue.issueDate, templateVersion: issue.templateVersion, contentHash: hash(issue),
           minimumBodyPt: editions[issue.edition].minPrintSize, layout, path, payloadPath });

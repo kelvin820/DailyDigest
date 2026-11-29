@@ -2,19 +2,19 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {demoIssue} from '../fixtures/issue';
 import {editionSchema} from '../lib/schemas/edition';
-import {renderPrint} from '../lib/render.mjs';
+import {renderPrint,printStyles} from '../lib/render.mjs';
 import {validateIssue} from '../lib/content/core.mjs';
 import {publishGate} from '../lib/pipeline/gates.mjs';
 import {factSchema,reviewSchema} from '../lib/schemas/editorial';
 import {hash} from '../lib/pipeline/state.mjs';
 
-test('four-story snapshots validate, use four newspaper sections with natural pagination and retain legacy eight-story payloads',()=>{
+test('four-story snapshots validate, use two alternating pages with repeated mastheads and retain legacy eight-story payloads',()=>{
   for(const edition of ['elementary','junior','senior'] as const){
     const legacy=demoIssue(edition);assert.equal(editionSchema.safeParse(legacy).success,true);
     const four={...legacy,storyCount:4 as const,reviewCopy:true,articles:legacy.articles.slice(0,4)};
     assert.equal(editionSchema.safeParse(four).success,true);assert.deepEqual(validateIssue(four),[]);
-    const pages=renderPrint(four,'color').split('<section class="print-page flow-page">').slice(1);
-    assert.equal(pages.length,1);for(const page of pages)assert.equal((page.match(/class="print-article"/g)||[]).length,4);
+    const pages=renderPrint(four,'color').split('<section class="proof-sheet">').slice(1);
+    assert.equal(pages.length,2);for(const page of pages)assert.equal((page.match(/class="story-row"/g)||[]).length,2);
     assert.match(renderPrint({...four,isDemo:false},'color'),/試閱刊 · 尚未正式發布/);
     assert.equal(editionSchema.safeParse({...four,storyCount:8}).success,false);
     assert.equal(editionSchema.safeParse({...four,storyCount:undefined}).success,false);
@@ -32,4 +32,19 @@ test('four-story publication gate needs twelve actual reviews and at least three
   assert.equal(publishGate({...base,files:files.map(f=>({...f,pages:0}))}).pass,false);
   const mixed=structuredClone(issues);mixed[1].storyCount=8;
   assert.equal(publishGate({...base,editions:mixed}).pass,false);
+});
+
+
+test('approved PDF layout preserves source notes, edition labels and safe complete artwork',()=>{
+ const issue={...demoIssue('senior'),storyCount:4 as const,targetCefr:'B2' as const,articles:demoIssue('senior').articles.slice(0,4)};
+ issue.articles[0].correctionNote='Correction <script>';
+ const html=renderPrint(issue,'color');
+ assert.equal((html.match(/<h1>DAILY DIGEST<\/h1>/g)||[]).length,2);
+ assert.equal((html.match(/class="footer-publisher"/g)||[]).length,2);
+ assert.ok(html.includes('Senior High / B2'));assert.ok(html.includes('Correction &lt;script&gt;'));
+ assert.ok(!html.includes('by DayDay'));assert.ok(!html.includes('LAYOUT PROOF'));
+ assert.match(printStyles(issue,'color'),/object-fit:contain/);
+ assert.match(printStyles(issue,'ink'),/background:#fff/);
+ issue.articles[0].image={...issue.articles[0].image,kind:'generated_illustration'};
+ assert.throws(()=>renderPrint(issue,'color'),/PDF_MISSING_IMAGE/);
 });
