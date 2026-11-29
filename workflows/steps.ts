@@ -1,3 +1,4 @@
+import {FatalError} from 'workflow';
 import {invalidateWebReleases} from '../lib/editorial/web-public';
 import {revalidatePath} from 'next/cache';
 import {documentStore} from '../lib/editorial/web-store';
@@ -53,7 +54,7 @@ export async function verifyManualPublicationStep(id:string,fingerprint:string){
  'use step';const {checkedPublicationJob}=await import('../lib/editorial/manual-publication');await verifyWebPdfs(await checkedPublicationJob(documentStore(),id,fingerprint));
 }
 export async function manualPublicationPdfStep(id:string,fingerprint:string,edition:typeof editionKeys[number]){
- 'use step';const {preparePublicationEdition}=await import('../lib/editorial/manual-publication');await preparePublicationEdition(documentStore(),id,fingerprint,edition,dispatchWebPdfs);
+ 'use step';const {preparePublicationEdition}=await import('../lib/editorial/manual-publication');try{await preparePublicationEdition(documentStore(),id,fingerprint,edition,dispatchWebPdfs);}catch(error){if(error instanceof Error&&/^PDF_(?:PAGE_COUNT|TOO_LARGE|SIZE_OR_PAGES|OVERFLOW|ARTICLE_FLOW|STORY_COUNT|MISSING_IMAGE|BODY_TOO_SMALL)$/.test(error.message))throw new FatalError(error.message);throw error;}
 }
 export async function finishManualPublicationStep(id:string,fingerprint:string){
  'use step';const {finishPublication}=await import('../lib/editorial/manual-publication');const release=await finishPublication(documentStore(),id,fingerprint);invalidateWebReleases();revalidatePath('/');revalidatePath('/issues');revalidatePath('/issues/'+release.issueDate);return release.issueDate;

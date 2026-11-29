@@ -63,7 +63,7 @@ async function renderWebPdfsUnlocked(job:WebJob,edition:Edition,upload?:(path:st
      stage='OUTPUT';return await page.pdf({format:'A4',printBackground:true,preferCSSPageSize:true,...printPdfOptions(issue)});
     }finally{await context.close().catch(()=>{});}
    }),attempt=>console.warn('pdf_browser_retry',{jobId:job.id,edition,mode,attempt}));
-   const pages=(await PDFDocument.load(bytes)).getPageCount();if(pages!==2||bytes.length>4_000_000)throw Error('PDF_SIZE_OR_PAGES');
+   const pages=(await PDFDocument.load(bytes)).getPageCount();if(pages!==2||bytes.length>4_000_000)throw Object.assign(Error(pages!==2?'PDF_PAGE_COUNT':'PDF_TOO_LARGE'),{pdfDetails:{pages,bytes:bytes.length,limitBytes:4_000_000}});
    stage='STORAGE';if(upload)await upload(path,bytes);else{
     const {error}=await serviceDatabase().storage.from('issue-files').upload(path,bytes,{contentType:'application/pdf',upsert:true});if(error)throw Error('PDF_STORAGE_FAILED');
    }
@@ -75,6 +75,6 @@ async function renderWebPdfsUnlocked(job:WebJob,edition:Edition,upload?:(path:st
   const message=error instanceof Error?error.message:'Unknown PDF error';
   console.error('pdf_render_failed',{jobId:job.id,edition,mode:currentMode,stage,detail:message.replace(/https?:\/\/\S+/g,'[url]').slice(0,1400)});
   const failure=new Error(/^PDF_[A-Z_]+$/.test(message)?message:'PDF_'+stage+'_FAILED') as Error&{pdfDiagnostic:unknown};
-  failure.pdfDiagnostic={stage,edition,mode:currentMode,detail:message.replace(/https?:\/\/\S+/g,'[url]').slice(0,800)};throw failure;
+  failure.pdfDiagnostic={stage,edition,mode:currentMode,detail:message.replace(/https?:\/\/\S+/g,'[url]').slice(0,800),...(error instanceof Error&&'pdfDetails' in error?{output:error.pdfDetails}:{})};throw failure;
  }
 }
