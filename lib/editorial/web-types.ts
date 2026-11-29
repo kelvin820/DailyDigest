@@ -34,3 +34,5 @@ export type WebJob={version:number;id:string;createdAt:string;updatedAt:string;i
  sourceRecoveryVersion?:number;
 };
 export type WebRelease={version:number;jobId:string;fingerprint:string;issueDate:string;createdAt:string;releasedAt:string;approvalMethod:'web_manual'|'scheduled_auto';editions:EditionView[];pdfs:WebPdf[]};
+
+export type WebJobReview=Pick<WebJob,'id'|'issueDate'|'status'|'usage'|'pdfs'|'error'|'events'|'editions'|'reviews'|'activeStep'|'lease'|'execution'|'imageStates'|'imageErrors'>;

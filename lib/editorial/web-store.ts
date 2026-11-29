@@ -4,10 +4,10 @@ import {createClient} from '@supabase/supabase-js';
 // role accesses this namespace; browser clients receive no database credentials.
 export const WEB_PREFIX='dayday:web:v1:';
 export interface DocumentStore {
- get<T>(key:string):Promise<T|null>;
+ get<T>(key:string,fields?:readonly string[]):Promise<T|null>;
  create<T extends {version:number}>(key:string,value:T):Promise<boolean>;
  compare<T extends {version:number}>(key:string,version:number,value:T):Promise<boolean>;
- list<T>(prefix:string):Promise<T[]>;
+ list<T>(prefix:string,fields?:readonly string[]):Promise<T[]>;
 }
 function databaseError(error:{code?:string;message?:string},status?:number){
  if(error.code==='42501')return Error('DATABASE_PERMISSION_DENIED');
@@ -48,11 +48,12 @@ export function serviceDatabase(){
 export function documentStore():DocumentStore {
  const db=serviceDatabase();
  function checked(key:string){if(!key.startsWith(WEB_PREFIX))throw Error('INVALID_DOCUMENT_NAMESPACE');return key;}
+ function projection(fields?:readonly string[]){if(fields?.some(f=>!/^[_A-Za-z][_A-Za-z0-9]*$/.test(f)))throw Error('INVALID_DOCUMENT_FIELDS');return fields?.length?fields.map(f=>f+':value->'+f).join(','):'value';}
  return {
-  async get<T>(key:string){const {data,error,status}=await db.from('app_settings').select('value').eq('key',checked(key)).maybeSingle();if(error)throw databaseError(error,status);return data?.value as T??null;},
+  async get<T>(key:string,fields?:readonly string[]){const {data,error,status}=await db.from('app_settings').select(projection(fields)).eq('key',checked(key)).maybeSingle();if(error)throw databaseError(error,status);return data?(fields?.length?data as T:(data as unknown as {value:T}).value):null;},
   async create(key,value){const {error}=await db.from('app_settings').insert({key:checked(key),value});if(error?.code==='23505')return false;if(error)throw Error('DATABASE_WRITE_FAILED');return true;},
   async compare(key,version,value){const {data,error}=await db.from('app_settings').update({value,updated_at:new Date().toISOString()}).eq('key',checked(key)).eq('value->>version',String(version)).select('key');if(error)throw Error('DATABASE_WRITE_FAILED');return !!data?.length;},
-  async list<T>(prefix:string){const {data,error,status}=await db.from('app_settings').select('value').like('key',checked(prefix)+'%').order('key').limit(1000);if(error)throw databaseError(error,status);return (data||[]).map(row=>row.value as T);},
+  async list<T>(prefix:string,fields?:readonly string[]){const {data,error,status}=await db.from('app_settings').select(projection(fields)).like('key',checked(prefix)+'%').order('key').limit(1000);if(error)throw databaseError(error,status);return (data||[]).map(row=>fields?.length?row as T:(row as unknown as {value:T}).value);},
  };
 }
 export async function changeDocument<T extends {version:number}>(store:DocumentStore,key:string,initial:()=>T,change:(value:T)=>void):Promise<T>{

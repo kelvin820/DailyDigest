@@ -1,5 +1,5 @@
 import {sleep} from 'workflow';
-import {advanceEditionStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep} from './steps';
+import {advanceEditionStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,manualPublicationPdfStep,finishManualPublicationStep,failManualPublicationStep} from './steps';
 
 export async function generateEditionWorkflow(id:string){
  'use workflow';
@@ -22,7 +22,7 @@ export async function dailyEditionWorkflow(date:string){
   const plan=await loadDailyStep(date);if(!plan.enabled)return {status:'disabled'};
   await sleep(new Date(plan.prepareAt));
   let selected:Awaited<ReturnType<typeof prepareDailyStep>>|undefined;
-  for(let retry=0;retry<3;retry++){try{selected=await prepareDailyStep(date);break;}catch(error){if(retry===2||!String(error).includes('MODEL_RATE_LIMITED'))throw error;await sleep('1m');}}
+  for(let retry=0;retry<3;retry++){try{selected=await prepareDailyStep(date);break;}catch(error){if(String(error).includes('MODEL_RATE_LIMITED')&&retry<2)await sleep('1m');else if(String(error).includes('MODEL_SCHEMA_INVALID')&&retry===0)await sleep('10s');else throw error;}}
   if(!selected)throw Error('DAILY_PREPARATION_INCOMPLETE');if(selected.skip)return {status:'already_released_or_disabled'};
   const state=await generateEditionWorkflow(selected.id);
   if(state.status!=='needs_review'){await recordDailyFailureStep(date,state.error||'GENERATION_INCOMPLETE');return state;}
@@ -45,4 +45,13 @@ export async function backfillWeekWorkflow(campaignId:string){
   }catch(e){await reportBackfillStep(campaignId,date,e instanceof Error?e.message:'BACKFILL_FAILED');}
  }
  return (await finishBackfillStep(campaignId)).status;
+}
+
+export async function manualPublicationWorkflow(id:string,fingerprint:string){
+ 'use workflow';
+ try{
+  await verifyManualPublicationStep(id,fingerprint);
+  for(const edition of ['elementary','junior','senior'] as const)await manualPublicationPdfStep(id,fingerprint,edition);
+  return {status:'published',date:await finishManualPublicationStep(id,fingerprint)};
+ }catch(error){await failManualPublicationStep(id,fingerprint,error instanceof Error?error.message:'PUBLICATION_FAILED');throw error;}
 }

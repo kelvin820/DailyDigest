@@ -34,5 +34,6 @@ export async function publishScheduledJob(store:DocumentStore,id:string,publicat
  const old=await store.get<WebRelease>(releaseKey(job.issueDate));if(old?.jobId===id||old&&!job.campaignId)return old;
  if(jobFingerprint(job)!==publication.fingerprint)throw Error('REVIEW_VERSION_CHANGED');
  if(job.facts.some(f=>f.sensitivity!=='low')||!canPublishWebJob(job))throw Error('PUBLICATION_CHECKS_FAILED');
- return publishWebJob(store,id,jobFingerprint(job),true,{...publication,approvalMethod:'scheduled_auto'});
+ const release=await publishWebJob(store,id,jobFingerprint(job),true,{...publication,approvalMethod:'scheduled_auto'});
+ const plan=await store.get<NewsPlan>(newsPlanKey(job.issueDate));if(plan?.jobId===id)await changeDocument<NewsPlan>(store,newsPlanKey(job.issueDate),()=>plan,p=>{p.error=null;p.updatedAt=new Date().toISOString();});return release;
 }

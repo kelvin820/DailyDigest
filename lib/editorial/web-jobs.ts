@@ -91,6 +91,7 @@ export async function retryWebGeneration(store:DocumentStore,id:string){
 export async function retryWebPdfs(store:DocumentStore,id:string){
  const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status!=='needs_attention'||job.editions.length!==3||job.activeStep||job.error==='USAGE_RECONCILIATION_REQUIRED')throw Error('PDF_RETRY_NOT_READY');
+ if(job.input.kind==='news'&&Object.values(job.imageStates??{}).filter(s=>s==='done').length!==12)throw Error('AI_IMAGES_INCOMPLETE');
  if(job.lease&&job.lease.expiresAt>Date.now())throw Error('JOB_CONFLICT');
  job.editions.forEach(i=>editionSchema.parse(i));job.status='pending';job.error=null;
  event(job,'保留已儲存稿件，只重試尚未完成的 PDF，不再呼叫模型');await saveJob(store,job);return job;

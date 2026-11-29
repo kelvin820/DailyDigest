@@ -25,7 +25,7 @@ const db=createServer(async(req,res)=>{try{
   assert.equal(req.headers.apikey,'sb_secret_news-test');assert.equal(req.headers.authorization,undefined);
   const key=url.searchParams.get('key'),version=url.searchParams.get('value->>version');
   const found=[...rows].filter(([k,v])=>(!key||key.startsWith('eq.')&&k===key.slice(3)||key.startsWith('like.')&&k.startsWith(key.slice(5,-1)))&&(!version||String(v.version)===version.slice(3)));
-  if(req.method==='GET'){const out=found.map(([,value])=>({value}));return req.headers.accept?.includes('object+json')?out.length?json(res,out[0]):json(res,{code:'PGRST116'},406):json(res,out);}
+  if(req.method==='GET'){const out=found.map(([,value])=>{const select=url.searchParams.get('select');return !select||select==='value'?{value}:Object.fromEntries(select.split(',').map(field=>{const [alias,path]=field.split(':');return [alias,value[path.split('->')[1]]??null];}));});return req.headers.accept?.includes('object+json')?out.length?json(res,out[0]):json(res,{code:'PGRST116'},406):json(res,out);}
   const body=JSON.parse(bytes);if(req.method==='POST'){if(rows.has(body.key))return json(res,{code:'23505'},409);rows.set(body.key,body.value);return json(res,{},201);}
   if(req.method==='PATCH'){for(const [k] of found)rows.set(k,body.value);return json(res,found.map(([key])=>({key})));}
  }

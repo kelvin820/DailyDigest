@@ -6,7 +6,7 @@ import type {SourceChoice} from '../lib/editorial/library';
 import {editorialFetch} from './EditorGate';
 
 type JobSummary={id:string;issueDate:string;status:string;createdAt:string;error:string|null};
-export const jobStatus=(status:string)=>({pending:'等待生成',running:'生成中',needs_review:'待你審閱',needs_attention:'需要處理'}[status]||status);
+export const jobStatus=(status:string)=>({published:'已發布',pending:'等待生成',running:'生成中',needs_review:'待你審閱',needs_attention:'需要處理'}[status]||status);
 export function EditorialDesk({choices,today}:{choices:SourceChoice[];today:string}){
  const router=useRouter(),[ids,setIds]=useState<string[]>([]),[date,setDate]=useState(today),[direction,setDirection]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[jobs,setJobs]=useState<JobSummary[]>([]);
  useEffect(()=>{let active=true;editorialFetch('/api/editorial/jobs').then(d=>{if(active)setJobs(d.jobs);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[]);

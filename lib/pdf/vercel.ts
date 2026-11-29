@@ -74,7 +74,7 @@ async function renderWebPdfsUnlocked(job:WebJob,edition:Edition,upload?:(path:st
  }catch(error){
   const message=error instanceof Error?error.message:'Unknown PDF error';
   console.error('pdf_render_failed',{jobId:job.id,edition,mode:currentMode,stage,detail:message.replace(/https?:\/\/\S+/g,'[url]').slice(0,1400)});
-  if(/^PDF_[A-Z_]+$/.test(message))throw error;
-  throw Error('PDF_'+stage+'_FAILED');
+  const failure=new Error(/^PDF_[A-Z_]+$/.test(message)?message:'PDF_'+stage+'_FAILED') as Error&{pdfDiagnostic:unknown};
+  failure.pdfDiagnostic={stage,edition,mode:currentMode,detail:message.replace(/https?:\/\/\S+/g,'[url]').slice(0,800)};throw failure;
  }
 }

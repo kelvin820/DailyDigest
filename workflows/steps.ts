@@ -1,3 +1,4 @@
+import {invalidateWebReleases} from '../lib/editorial/web-public';
 import {revalidatePath} from 'next/cache';
 import {documentStore} from '../lib/editorial/web-store';
 import {advanceWebJob,retryWebPdfs,retryWebGeneration,retryPromptSnapshot,jobKey,canPublishWebJob,jobFingerprint} from '../lib/editorial/web-jobs';
@@ -34,7 +35,7 @@ export async function publicationStep(id:string){
 }
 export async function publishDailyStep(id:string,publication:{pdfs:WebPdf[];releasedAt:string;fingerprint:string}){
  'use step';
- const release=await publishScheduledJob(documentStore(),id,{...publication,releasedAt:new Date().toISOString()});revalidatePath('/');revalidatePath('/issues');revalidatePath('/issues/'+release.issueDate);return release.issueDate;
+ const release=await publishScheduledJob(documentStore(),id,{...publication,releasedAt:new Date().toISOString()});invalidateWebReleases();revalidatePath('/');revalidatePath('/issues');revalidatePath('/issues/'+release.issueDate);return release.issueDate;
 }
 export async function loadBackfillStep(id:string){
  'use step';const store=documentStore(),c=await store.get<BackfillCampaign>(campaignKey(id));if(!c||c.status!=='running')throw Error('BACKFILL_NOT_AUTHORIZED');
@@ -47,3 +48,16 @@ export async function prepareBackfillStep(id:string,date:string){'use step';retu
 prepareBackfillStep.maxRetries=0;
 export async function reportBackfillStep(id:string,date:string,error?:string){'use step';await reportBackfillDay(documentStore(),id,date,error);}
 export async function finishBackfillStep(id:string){'use step';return changeDocument<BackfillCampaign>(documentStore(),campaignKey(id),()=>{throw Error('NOT_FOUND');},c=>{c.status=c.reports.every(r=>r.status==='published'&&r.imagesDone===12)?'complete':'needs_attention';});}
+
+export async function verifyManualPublicationStep(id:string,fingerprint:string){
+ 'use step';const {checkedPublicationJob}=await import('../lib/editorial/manual-publication');await verifyWebPdfs(await checkedPublicationJob(documentStore(),id,fingerprint));
+}
+export async function manualPublicationPdfStep(id:string,fingerprint:string,edition:typeof editionKeys[number]){
+ 'use step';const {preparePublicationEdition}=await import('../lib/editorial/manual-publication');await preparePublicationEdition(documentStore(),id,fingerprint,edition,dispatchWebPdfs);
+}
+export async function finishManualPublicationStep(id:string,fingerprint:string){
+ 'use step';const {finishPublication}=await import('../lib/editorial/manual-publication');const release=await finishPublication(documentStore(),id,fingerprint);invalidateWebReleases();revalidatePath('/');revalidatePath('/issues');revalidatePath('/issues/'+release.issueDate);return release.issueDate;
+}
+export async function failManualPublicationStep(id:string,fingerprint:string,error:string){
+ 'use step';const {failPublication}=await import('../lib/editorial/manual-publication');await failPublication(documentStore(),id,fingerprint,error);
+}

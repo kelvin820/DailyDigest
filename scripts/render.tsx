@@ -22,7 +22,7 @@ export async function renderIssues(issues: EditionView[], outDir: string, option
   await mkdir(resolve(outDir, 'branding'), {recursive:true});
   await copyFile(resolve('public/branding/dayday-wordmark-dark.png'),resolve(outDir,'branding/dayday-wordmark-dark.png'));
   for (const font of ['NotoSans-Regular.ttf', 'Newsreader.ttf', 'NotoSansTC.ttf',
-    'InstrumentSerif-Regular.ttf', 'LibreCaslonText.ttf', 'OldStandard-Bold.ttf', 'PlayfairDisplay.ttf']) {
+    'dd-sans-latin-v1.ttf','dd-serif-latin-v1.ttf','InstrumentSerif-Regular.ttf', 'LibreCaslonText.ttf', 'OldStandard-Bold.ttf', 'PlayfairDisplay.ttf']) {
     await copyFile(resolve('public/fonts', font), resolve(outDir, 'fonts', font));
   }
   for (const license of ['OFL.txt', 'Newsreader.ttf.license.txt', 'NotoSansTC.ttf.license.txt',

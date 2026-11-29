@@ -22,9 +22,9 @@ const schema=z.discriminatedUnion('action',[
  z.object({action:z.literal('schedule'),issueDate:z.iso.date()}).strict(),
 ]);
 async function state(date:string){
- const store=documentStore(),settings=await getNewsSettings(store),plan=await store.get<NewsPlan>(newsPlanKey(date)),round=plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
- const job=plan?.jobId?await store.get<WebJob>(jobKey(plan.jobId)):null,published=!!await store.get<WebRelease>(releaseKey(date));
- const progress=job?{id:job.id,status:job.status,error:job.error,facts:job.facts.length,articles:job.editions.reduce((n,e)=>n+e.articles.length,0),imagesDone:Object.values(job.imageStates??{}).filter(v=>v==='done').length,imagesFailed:Object.values(job.imageStates??{}).filter(v=>v==='failed').length,pdfs:job.pdfs.length,lastEvent:job.events.at(-1)?.message}:null;
+ const store=documentStore(),[settings,plan]=await Promise.all([getNewsSettings(store),store.get<NewsPlan>(newsPlanKey(date))]);
+ const [round,job,release]=await Promise.all([plan?.roundId?store.get<NewsRound>(newsRoundKey(plan.roundId)):null,plan?.jobId?store.get<WebJob>(jobKey(plan.jobId),['id','status','error','facts','editions','imageStates','pdfs','events']):null,store.get<WebRelease>(releaseKey(date),['jobId'])]);const published=!!release;
+ const progress=job?{id:job.id,status:job.status,error:job.error,facts:job.facts.length,articles:job.editions.reduce((n,e)=>n+e.articles.length,0),imagesDone:Object.values(job.imageStates??{}).filter(v=>v==='done').length,imagesFailed:Object.values(job.imageStates??{}).filter(v=>v==='failed').length,pdfs:job.pdfs.length,lastEvent:published?'已發布，讀者可下載正式 PDF。':job.events.at(-1)?.message}:null;
  return {settings,plan,round,published,progress,sources:newsSources.map(({id,name,categories})=>({id,name,categories})),topics:newsTopics};
 }
 export async function GET(req:Request){try{await requireEditor();return json(await state(z.iso.date().parse(new URL(req.url).searchParams.get('date')||taipeiDate())));}catch(e){return webError(e);}}

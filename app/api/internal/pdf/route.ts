@@ -22,5 +22,5 @@ export async function POST(req:Request){
   if(input.folder)target.editions=publicationEditions(job,input.releasedAt!);
   const pdfs=await renderWebPdfs(target,input.edition,undefined,input.folder,async file=>{await changeDocument<{version:number;pdfs:WebPdf[]}>(store,key,()=>({version:0,pdfs:[]}),v=>{v.pdfs=v.pdfs.filter(p=>p.path!==file.path).concat(file);});});
   return json({pdfs});
- }catch(error){const message=error instanceof Error?error.message:'';console.error('pdf_worker_request_failed',{code:/^PDF_[A-Z_]+$/.test(message)?message:'PDF_WORKER_FAILED'});return json({error:/^PDF_[A-Z_]+$/.test(message)?message:'PDF_WORKER_FAILED'},500);}
+ }catch(error){const message=error instanceof Error?error.message:'';console.error('pdf_worker_request_failed',{code:/^PDF_[A-Z_]+$/.test(message)?message:'PDF_WORKER_FAILED'});return json({error:/^PDF_[A-Z_]+$/.test(message)?message:'PDF_WORKER_FAILED',...(error instanceof Error&&'pdfDiagnostic' in error?{diagnostic:error.pdfDiagnostic}:{})},500);}
 }

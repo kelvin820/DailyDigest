@@ -1,13 +1,13 @@
 import {start} from 'workflow/api';
 import {HookConflictError} from 'workflow/errors';
-import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow} from '../../workflows/edition';
+import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manualPublicationWorkflow} from '../../workflows/edition';
 import {campaignKey,type BackfillCampaign} from './backfill';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import {newsPlanKey,emptyNewsPlan,type NewsPlan} from './news-config';
-export async function startEdition(store:DocumentStore,id:string){
- let runId:string;try{runId=(await start(generateEditionWorkflow,[id],{experimental_hook:{token:'dayday:edition:'+id,experimental_minRetention:'7 days'}})).runId;}
+export async function startEdition(store:DocumentStore,id:string,attempt=0){
+ let runId:string;try{runId=(await start(generateEditionWorkflow,[id],{experimental_hook:{token:'dayday:edition:'+id+(attempt?':resume:'+attempt:''),experimental_minRetention:'7 days'}})).runId;}
  catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
- await store.create(WEB_PREFIX+'workflow:job:'+id,{version:1,runId});return runId;
+ await changeDocument<{version:number;runId:string}>(store,WEB_PREFIX+'workflow:job:'+id,()=>({version:0,runId}),v=>{v.runId=runId;});return runId;
 }
 export async function startDaily(store:DocumentStore,date:string){
  const plan=await store.get<NewsPlan>(newsPlanKey(date)),attempt=plan?.workflowAttempt||0;
@@ -20,4 +20,14 @@ export async function startBackfill(store:DocumentStore,id:string){
  let runId:string;try{runId=(await start(backfillWeekWorkflow,[id],{experimental_hook:{token:'dayday:backfill:'+id+':'+(campaign.attempt??1),experimental_minRetention:'7 days'}})).runId;}
  catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
  await changeDocument<BackfillCampaign>(store,campaignKey(id),()=>{throw Error('NOT_FOUND');},c=>{c.runId=runId;});return runId;
+}
+
+export async function startManualPublication(store:DocumentStore,id:string,fingerprint:string){
+ const {queuePublication,publicationTaskKey,failPublication}=await import('./manual-publication');
+ const task=await queuePublication(store,id,fingerprint);if(task.status==='published'||task.runId)return task;
+ try{
+  let runId:string;try{runId=(await start(manualPublicationWorkflow,[id,fingerprint],{experimental_hook:{token:'dayday:manual-publication:'+id+':'+fingerprint+':'+task.attempt,experimental_minRetention:'7 days'}})).runId;}
+  catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
+  return changeDocument<import('./manual-publication').PublicationTask>(store,publicationTaskKey(id,fingerprint),()=>task,t=>{t.runId=runId;t.updatedAt=new Date().toISOString();});
+ }catch(error){await failPublication(store,id,fingerprint,error);throw error;}
 }
