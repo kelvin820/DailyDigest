@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -28,6 +29,11 @@ async function renderWebPdfsUnlocked(job:WebJob,edition:Edition,upload?:(path:st
    currentMode=mode;
    const path=`web-editorial/${job.id}/${folder?folder+'/':''}${edition}-${mode}.pdf`;
    const existing=job.pdfs.find(p=>p.path===path);if(existing){results.push(existing);continue;}
+   const imageBytes=(key:string,load:()=>Promise<Buffer>)=>{
+    const cacheKey='pdf-image:'+mode+':'+key;
+    if(!assets.has(cacheKey))assets.set(cacheKey,(async()=>{const input=await load();return mode==='ink'?sharp(input).grayscale().toColourspace('b-w').jpeg({quality:92}).toBuffer():input;})());
+    return assets.get(cacheKey)!;
+   };
    const bytes=await recoverClosedBrowser(async attempt=>withPdfProfile(async profile=>{
     stage='BROWSER';
     console.info('pdf_browser_memory',{jobId:job.id,edition,mode,attempt,rssMiB:Math.round(process.memoryUsage().rss/1048576)});
@@ -48,17 +54,17 @@ async function renderWebPdfsUnlocked(job:WebJob,edition:Edition,upload?:(path:st
         return route.fulfill({body:await file(resolve('public/fonts',name)),contentType:'font/ttf'});
        }
        if(asset==='/branding/dayday-wordmark-dark.png')return route.fulfill({body:await file(resolve('public/branding/dayday-wordmark-dark.png')),contentType:'image/png'});
-       if(/^\/preview-issues\/[a-zA-Z0-9/_.-]+\.(?:jpg|webp)$/.test(asset))return route.fulfill({body:await file(resolve('public','.'+asset)),contentType:asset.endsWith('.jpg')?'image/jpeg':'image/webp'});
+       if(/^\/preview-issues\/[a-zA-Z0-9/_.-]+\.(?:jpg|webp)$/.test(asset))return route.fulfill({body:await imageBytes(asset,()=>file(resolve('public','.'+asset))),contentType:mode==='ink'||asset.endsWith('.jpg')?'image/jpeg':'image/webp'});
        const stored=asset.match(/^\/api\/editorial\/assets\/([a-f0-9]{64})\/(web|print)$/);
        if(stored){const path=`web-assets/${stored[1]}-${stored[2]==='web'?'web.webp':'print.jpg'}`;
         if(!assets.has(path))assets.set(path,(async()=>{const {data,error}=await serviceDatabase().storage.from('issue-files').download(path);if(error||!data)throw Error('IMAGE_STORAGE_FAILED');return Buffer.from(await data.arrayBuffer());})());
-        return route.fulfill({body:await assets.get(path)!,contentType:stored[2]==='web'?'image/webp':'image/jpeg'});
+        return route.fulfill({body:await imageBytes(path,()=>assets.get(path)!),contentType:mode==='ink'||stored[2]==='print'?'image/jpeg':'image/webp'});
        }
       }catch{/* Failed assets are rejected by print checks. */}
       return route.abort();
      });
      stage='LAYOUT';
-     await page.setContent('<!doctype html><html lang="zh-Hant"><head><base href="'+origin+'/"><meta charset="utf-8"><style>'+printStyles(issue,mode,css)+'</style></head><body>'+renderPrint(issue,mode)+'</body></html>',{waitUntil:'load'});
+     await page.setContent('<!doctype html><html lang="zh-Hant"><head><base href="'+origin+'/"><meta charset="utf-8"><style>'+printStyles(issue,mode,css)+(mode==='ink'?'.mode-ink .story-image,.mode-ink .asset-visual img{filter:none}':'')+'</style></head><body>'+renderPrint(issue,mode)+'</body></html>',{waitUntil:'load'});
      await checkPrintLayout(page,editions[edition].minPrintSize,4);
      stage='OUTPUT';return await page.pdf({format:'A4',printBackground:true,preferCSSPageSize:true,...printPdfOptions(issue)});
     }finally{await context.close().catch(()=>{});}
