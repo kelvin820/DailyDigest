@@ -50,7 +50,7 @@ async function renderWebPdfsUnlocked(job:WebJob,edition:Edition,upload?:(path:st
       const asset=decodeURIComponent(url.pathname);if(asset.includes('..')||asset.includes('\\'))return route.abort();
       try{
        if(/^\/fonts\/[A-Za-z0-9-]+\.ttf$/.test(asset)){
-        const name=asset.endsWith('/NotoSansTC.ttf')||issue.storyCount!==4&&asset.endsWith('/NotoSans-Regular.ttf')?'NotoSansTC-Print.ttf':asset.split('/').at(-1)!;
+        const name=asset.endsWith('/NotoSansTC.ttf')||asset.endsWith('/NotoSans-Regular.ttf')?'NotoSansTC-Print.ttf':asset.split('/').at(-1)!;
         return route.fulfill({body:await file(resolve('public/fonts',name)),contentType:'font/ttf'});
        }
        if(asset==='/branding/dayday-wordmark-dark.png')return route.fulfill({body:await file(resolve('public/branding/dayday-wordmark-dark.png')),contentType:'image/png'});

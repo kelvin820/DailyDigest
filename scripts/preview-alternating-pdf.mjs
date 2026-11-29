@@ -15,9 +15,10 @@ import {localServer} from '../lib/pdf/local-server.mjs';
 
 const date=process.argv[2]??'2026-11-27';
 assert.match(date,/^\d{4}-\d{2}-\d{2}$/);
-const output=resolve('output/pdf/approved-template-check'),cache=resolve('output/pdf/alternating-sample');
+const output=resolve('output/pdf/approved-template-check'),cache=resolve(date==='2026-11-27'?'output/pdf/alternating-sample':'output/pdf/recovered-'+date);
 const root=resolve('public/preview-issues/2000-01-01'),temporary=join(root,'r'+Date.now());
 assert.ok(temporary.startsWith(root+sep));
+await mkdir(join(cache,'assets'),{recursive:true});
 const prefix='/preview-issues/2000-01-01/'+temporary.split(/[\\/]/).at(-1);
 await mkdir(join(temporary,'assets'),{recursive:true});await mkdir(join(output,'fonts'),{recursive:true});await mkdir(join(output,'assets'),{recursive:true});await mkdir(join(output,'branding'),{recursive:true});
 for(const font of ['NotoSans-Regular.ttf','NotoSansTC.ttf','Newsreader.ttf','PlayfairDisplay.ttf','OldStandard-Bold.ttf','LibreCaslonText.ttf'])await copyFile(resolve('public/fonts',font),join(output,'fonts',font));
@@ -33,7 +34,7 @@ try{
   issue={...issue,publishedAt:null,reviewCopy:true,templateVersion:PDF_TEMPLATE_VERSION};
   for(const a of issue.articles){
    assert.equal(a.image.kind,'generated_illustration');const name=`${edition}-${a.order}.jpg`;
-   let bytes;try{bytes=await readFile(join(cache,'assets',name));}catch{const r=await fetch(new URL(a.image.rendition.printPath,'https://daily-digest-wine-two.vercel.app'));assert.ok(r.ok);bytes=Buffer.from(await r.arrayBuffer());}
+   let bytes;try{bytes=await readFile(join(cache,'assets',name));}catch{const r=await fetch(new URL(a.image.rendition.printPath,'https://daily-digest-wine-two.vercel.app'));assert.ok(r.ok);bytes=Buffer.from(await r.arrayBuffer());await writeFile(join(cache,'assets',name),bytes);}
    const asset=createHash('sha256').update(bytes).digest('hex')+'-print.jpg';
    await writeFile(join(temporary,'assets',asset),bytes);await writeFile(join(output,'assets',asset),bytes);
    a.image.rendition.printPath=prefix+'/assets/'+asset;

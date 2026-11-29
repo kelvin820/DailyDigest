@@ -14,9 +14,9 @@ export const maxDuration=240;
 const reviewFields=['input','id','issueDate','status','usage','pdfs','error','events','editions','reviews','activeStep','lease','execution','imageStates','imageErrors','drafts','facts'] as const;
 export async function GET(_req:Request,{params}:{params:Promise<{id:string}>}){try{
  await requireEditor();const store=documentStore(),job=await store.get<WebJob>(jobKey((await params).id),reviewFields);if(!job)throw Error('NOT_FOUND');
- const fingerprint=jobFingerprint(job),[release,task,plan]=await Promise.all([store.get<WebRelease>(releaseKey(job.issueDate),['jobId','releasedAt']),store.get<PublicationTask>(publicationTaskKey(job.id,fingerprint)),store.get<NewsPlan>(newsPlanKey(job.issueDate),['error'])]);
+ const fingerprint=jobFingerprint(job),[release,task,plan]=await Promise.all([store.get<WebRelease>(releaseKey(job.issueDate),['jobId','releasedAt','pdfs']),store.get<PublicationTask>(publicationTaskKey(job.id,fingerprint)),store.get<NewsPlan>(newsPlanKey(job.issueDate),['error','updatedAt'])]);
  const {facts:_facts,drafts:_drafts,...view}=job;
- return json({job:view,fingerprint,canPublish:canPublishWebJob(job),published:release?.jobId===job.id,publication:release?.jobId===job.id?{status:'published',pdfs:6}:task?{status:task.status,pdfs:task.pdfs.length,error:task.error,updatedAt:task.updatedAt,failures:task.failures}:plan?.error?{status:'failed',pdfs:0,error:plan.error}:null});
+ return json({job:{...view,...(release?.jobId===job.id?{pdfs:release.pdfs}:{})},fingerprint,canPublish:canPublishWebJob(job),published:release?.jobId===job.id,publication:release?.jobId===job.id?{status:'published',pdfs:6,failures:task?.failures,approvedAt:task?.approvedAt}:task?{status:task.status,pdfs:task.pdfs.length,error:task.error,updatedAt:task.updatedAt,failures:task.failures,approvedAt:task.approvedAt}:plan?.error?{status:'failed',pdfs:0,error:plan.error,failures:[{at:plan.updatedAt,detail:plan.error}]}:null});
 }catch(e){return webError(e);}}
 
 export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){try{
