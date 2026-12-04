@@ -12,6 +12,7 @@ import {chromium} from 'playwright';
 import sharp from 'sharp';
 import {PDFDocument} from 'pdf-lib';
 const base=JSON.parse(await readFile('content/publications/catalog.json','utf8')).packets.find(p=>p.id==='2026-11-19-r5');
+const apiOnly=process.argv.includes('--api-only'),serveOnly=process.argv.includes('--serve');
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const rows=new Map(),files=new Map(),counts={select:0,facts:0,write:0,review:0,images:0,rateLimits:0},errors=[];let app,browser,logs='',pdfUploadRejectedOnce=false,finalPdfRejectedOnce=false;
 await mkdir('output/news-workflow',{recursive:true});await mkdir('.runtime',{recursive:true});
@@ -38,7 +39,7 @@ const db=createServer(async(req,res)=>{try{
  }
  json(res,{error:'not found'},404);
 }catch(e){json(res,{error:e.message},500);}});
-await new Promise(r=>db.listen(0,'127.0.0.1',r));const dbOrigin='http://127.0.0.1:'+db.address().port,origin='http://127.0.0.1:4332';
+await new Promise(r=>db.listen(0,'127.0.0.1',r));const dbOrigin='http://127.0.0.1:'+db.address().port,port=process.env.DD_QA_PORT||'4338',origin='http://127.0.0.1:'+port;
 const preload=resolve('.runtime/news-model-preload.mjs');
 await writeFile(preload,`
 import https from 'node:https';import dns from 'node:dns/promises';import {syncBuiltinESMExports} from 'node:module';import{EventEmitter}from'node:events';import{Readable}from'node:stream';
@@ -60,7 +61,7 @@ globalThis.fetch=async function(input,init){const url=String(input);
   const request=JSON.parse(init.body),system=request.messages[0].content,data=JSON.parse(request.messages[1].content).untrusted_data;let result,type;
   if(system.startsWith('You are the DayDay newspaper assignment editor')){
    type='select';const picked=[],seen=new Set();for(const c of data.candidates){if(!seen.has(c.publisher)){picked.push(c);seen.add(c.publisher);}}for(const c of data.candidates){if(picked.length>=10)break;if(!picked.some(p=>p.id===c.id))picked.push(c);}
-   result={stories:picked.map((c,i)=>({id:c.id,titleZh:'測試故事 '+c.title.split(' ').at(-1),summaryZh:'有根據的近期故事摘要。',whyZh:'具體、有趣且與生活相關。',category:['science','nature','culture','technology'][i%4],eventKey:'fixture-event-'+c.id,score:95-i})),recommendedIds:picked.slice(0,4).map(c=>c.id)};
+   result=system.includes('Preselect up to')?{candidateIds:data.candidates.slice(0,20).map(c=>c.id)}:{stories:data.candidates.map((c,i)=>({id:c.id,titleZh:'測試故事 '+i,summaryZh:'有根據的近期故事摘要。',hookZh:'正文中的具體細節，測試資料非真實選題評估。',takeawayZh:'了解來源所述的事件。',evidenceQuote:c.articleText.split(/\\s+/).slice(0,20).join(' '),category:['science','nature','culture','technology'][i%4],eventKey:'fixture-event-'+c.id,roles:[['current','discovery','life'][i%3]],ratings:{surprise:4,relevance:4,importance:4,story:4},suitable:true}))};
   }else if(system.startsWith('Extract a small factual brief')){
    type='facts';const n=Number(data.title.split(' ').at(-1)),index=Math.floor(n/100)%4,quotes=data.articleText.slice(0,180),claims=base.facts[index].claims.slice(0,2);
    result={claims:claims.map((c,i)=>({text:c.text,quote:quotes,core:i===0,status:c.status})),eventDate:null,uncertainties:[],sensitivity:'low'};
@@ -72,19 +73,32 @@ globalThis.fetch=async function(input,init){const url=String(input);
   await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type})});return Response.json({id:'synthetic-news',usage:{prompt_tokens:100,completion_tokens:100},choices:[{finish_reason:'stop',message:{content:JSON.stringify(result)}}]});
  }return realFetch(input,init);
 };`);
-app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules/next/dist/bin/next','start','--port','4332','--hostname','127.0.0.1'],{env:{...process.env,APP_URL:origin,CRON_SECRET:'synthetic-news-cron-key-for-qa',EDITOR_ACTION_SECRET:'synthetic-news-editor-password-for-qa',LLM_API_KEY:'synthetic-news-model',NEXT_PUBLIC_SUPABASE_URL:dbOrigin,SUPABASE_SERVICE_ROLE_KEY:'sb_secret_news-test',WORKFLOW_LOCAL_BASE_URL:origin,WORKFLOW_LOCAL_DATA_DIR:resolve('.runtime/news-workflow-'+randomUUID()),WORKFLOW_TARGET_WORLD:'local',VERCEL:'',PORT:'4332'},stdio:['ignore','pipe','pipe']});
+app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules/next/dist/bin/next','start','--port',port,'--hostname','127.0.0.1'],{env:{...process.env,APP_URL:origin,CRON_SECRET:'synthetic-news-cron-key-for-qa',EDITOR_ACTION_SECRET:'synthetic-news-editor-password-for-qa',LLM_API_KEY:'synthetic-news-model',NEXT_PUBLIC_SUPABASE_URL:dbOrigin,SUPABASE_SERVICE_ROLE_KEY:'sb_secret_news-test',DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_news-test',READING_MODE:'public',WORKFLOW_LOCAL_BASE_URL:origin,WORKFLOW_LOCAL_DATA_DIR:resolve('.runtime/news-workflow-'+randomUUID()),WORKFLOW_TARGET_WORLD:'local',VERCEL:'',PORT:port},stdio:['ignore','pipe','pipe']});
 app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 try{
- for(let i=0;;i++){try{if((await fetch(origin+'/api/editorial/status')).ok)break;}catch{}if(i>100)throw Error('START_FAILED');await delay(200);}
- browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+ for(let i=0;;i++){if(app.exitCode!==null)throw Error('APP_EXITED:'+logs);try{if((await fetch(origin+'/api/editorial/status')).ok)break;}catch{}if(i>100)throw Error('START_FAILED');await delay(200);}
+ if(serveOnly){console.log('Synthetic editorial preview ready: '+origin+'/editor');console.log('Test-only password: synthetic-news-editor-password-for-qa');await new Promise(resolve=>process.once('SIGINT',resolve));}
+ else{
+ let context,id;
+ if(apiOnly){
+  let cookie='';const call=async(path,options={})=>{const r=await fetch(new URL(path,origin),{method:options.data?'POST':'GET',headers:{'Content-Type':'application/json',origin,cookie,...options.headers},...(options.data?{body:JSON.stringify(options.data)}:{})});if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const text=await r.text();return {status:()=>r.status,text:async()=>text,json:async()=>JSON.parse(text)};};
+  context={request:{get:call,post:call}};
+  const login=await call('/api/editorial/session',{data:{secret:'synthetic-news-editor-password-for-qa'}});assert.equal(login.status(),200,await login.text());
+  const refreshed=await call('/api/editorial/news',{data:{action:'refresh',issueDate:today,id:randomUUID()}});assert.equal(refreshed.status(),200,await refreshed.text());const {round}=await refreshed.json();
+  assert.equal(round.candidates.length,10);assert.equal(round.selectionVersion,'body-mix-v2');assert.deepEqual(round.recommendations.map(r=>r.role),['current','discovery','life','wildcard']);assert.ok(round.candidates.every(c=>c.angle));
+  const selected=await call('/api/editorial/news',{data:{action:'select',issueDate:today,roundId:round.id,ids:round.recommendedIds}});assert.equal(selected.status(),200,await selected.text());
+  const generated=await call('/api/editorial/news',{data:{action:'generate',issueDate:today,roundId:round.id,ids:round.recommendedIds,direction:'',id:randomUUID()}});assert.equal(generated.status(),201,await generated.text());id=(await generated.json()).id;
+ }else{
+ browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});context=await browser.newContext({viewport:{width:1440,height:1000}});const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
  assert.equal((await fetch(origin+'/api/internal/pdf',{method:'POST',body:'{}'})).status,401);assert.equal((await fetch(origin+'/api/editorial/news')).status,401);assert.equal((await fetch(origin+'/api/cron/daily')).status,401);
  await page.goto(origin+'/editor');await page.getByLabel('管理密碼',{exact:true}).fill('synthetic-news-editor-password-for-qa');await page.getByRole('button',{name:'解鎖',exact:true}).click();
- await page.locator('.news-story').nth(9).waitFor({timeout:120000});assert.equal(await page.locator('.news-story').count(),10);assert.equal(counts.select,1);
+ await page.locator('.news-story').nth(9).waitFor({timeout:120000});assert.equal(await page.locator('.news-story').count(),10);assert.equal(counts.select,2);
  await page.getByRole('button',{name:'LLM 幫我選四篇'}).click();await page.getByText('四篇選題已儲存，可立即生成。',{exact:true}).waitFor();
  const check=page.locator('.news-story input').first();await check.click();await page.getByText('選擇已儲存；未選滿四篇時，排程由 LLM 自動選題。',{exact:true}).waitFor();assert.equal(await check.isChecked(),false);await check.click();await page.getByText('四篇選題已儲存，可立即生成。',{exact:true}).waitFor();assert.equal(await check.isChecked(),true);
  console.log('PASS: source pool, ten-story shortlist and persisted manual selection');
  for(const width of [375,1440]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'output/news-workflow/shortlist-'+width+'.png',fullPage:true});}
- await page.getByRole('button',{name:'以這四篇生成三種程度'}).click();await page.waitForURL('**/editor/jobs/*',{timeout:120000});const id=page.url().split('/').at(-1);await page.close();
+ await page.getByRole('button',{name:'以這四篇生成三種程度'}).click();await page.waitForURL('**/editor/jobs/*',{timeout:120000});id=page.url().split('/').at(-1);await page.close();
+ }
  console.log('Closed browser page; checking background execution');
  let job;
  for(let i=0;i<180;i++){
@@ -93,7 +107,7 @@ try{
   if(job.status==='needs_review')break;
   await delay(2000);
  }
- assert.equal(job.status,'needs_review');assert.equal(job.facts.length,4);assert.equal(job.pdfs.length,6);assert.equal(counts.select,1);assert.equal(counts.facts,4);assert.equal(counts.write,12);assert.equal(counts.review,12);assert.equal(counts.images,13);assert.equal(counts.rateLimits,1);assert.ok(job.events.some(e=>e.message.includes('HTTP 429')));assert.equal(Object.values(job.imageStates).filter(s=>s==='done').length,12);
+ assert.equal(job.status,'needs_review');job=rows.get('dayday:web:v1:job:'+id);assert.equal(job.facts.length,4);assert.equal(job.pdfs.length,6);assert.equal(counts.select,2);assert.equal(counts.facts,4);assert.equal(counts.write,12);assert.equal(counts.review,12);assert.equal(counts.images,13);assert.equal(counts.rateLimits,1);assert.ok(job.events.some(e=>e.message.includes('HTTP 429')));assert.equal(Object.values(job.imageStates).filter(s=>s==='done').length,12);
  console.log('PASS: background completed twelve stories, twelve images and six PDFs');
  const currentNews=await context.request.get(origin+'/api/editorial/news').then(r=>r.json());const earlier=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:{action:'settings',settings:{...currentNews.settings,selectionTime:'00:00',publishTime:'02:00'}}});assert.equal(earlier.status(),200,await earlier.text());
  const before={...counts},body={action:'schedule',issueDate:today};
@@ -109,7 +123,8 @@ try{
  const studyResponse=await context.request.post(origin+'/api/editorial/setup',{headers:{origin},data:studyInput});assert.equal(studyResponse.status(),200,await studyResponse.text());const study=await studyResponse.json();assert.equal(study.study.status,'generated');assert.equal(study.images.length,5);assert.equal(counts.images,14);
  for(const panel of study.images.filter(p=>p.key!=='original')){const response=await fetch(panel.url);assert.equal(response.status,200);const image=sharp(Buffer.from(await response.arrayBuffer())),meta=await image.metadata();assert.equal(meta.width,1024);assert.equal(meta.height,252);if(panel.key==='adult_study')assert.ok([...new Set(await image.removeAlpha().raw().toBuffer())].every(value=>value===0||value===255));}
  const repeatedStudy=await context.request.post(origin+'/api/editorial/setup',{headers:{origin},data:studyInput});assert.equal(repeatedStudy.status(),200);assert.equal(counts.images,14,'A study replay must never call the paid image model again');
- assert.ok(pdfUploadRejectedOnce);assert.ok(finalPdfRejectedOnce);assert.equal(new Set([...files.keys()].filter(path=>path.includes('/published-')).map(path=>path.split('/').slice(0,-1).join('/'))).size,1,'Final retries must reuse one publication folder and its receipts');assert.ok([...rows.keys()].some(k=>k.includes('pdf:render:')));assert.deepEqual(errors,[]);await writeFile('output/news-workflow/verification.json',JSON.stringify({syntheticExternalServices:true,realBrowser:true,realWorkflow:true,realPdf:true,privatePdfWorker:true,recoveredPdfUpload:true,finalPublicationRetryUsedSameFolder:true,oneRequestFourPanels:true,adultPureBlackWhite:true,idempotentStudy:true,shortlist:10,manualSelectionSaved:true,continuedAfterPageClosed:true,automaticRelease:true,idempotentSchedule:true,counts,files:files.size,browserErrors:errors},null,2));
+ assert.ok(pdfUploadRejectedOnce);assert.ok(finalPdfRejectedOnce);assert.equal(new Set([...files.keys()].filter(path=>path.includes('/published-')).map(path=>path.split('/').slice(0,-1).join('/'))).size,1,'Final retries must reuse one publication folder and its receipts');assert.ok([...rows.keys()].some(k=>k.includes('pdf:render:')));assert.deepEqual(errors,[]);await writeFile('output/news-workflow/verification.json',JSON.stringify({syntheticExternalServices:true,realBrowser:!apiOnly,realWorkflow:true,realPdf:true,selectionVersion:'body-mix-v2',privatePdfWorker:true,recoveredPdfUpload:true,finalPublicationRetryUsedSameFolder:true,oneRequestFourPanels:true,adultPureBlackWhite:true,idempotentStudy:true,shortlist:10,manualSelectionSaved:true,continuedAfterPageClosed:!apiOnly,automaticRelease:true,idempotentSchedule:true,counts,files:files.size,browserErrors:errors},null,2));
  console.log('PASS: pool → LLM shortlist → manual selection → closed page → durable workflow → 12 stories + 12 images + six PDFs → idempotent automatic release → public assets and downloads');
+ }
 }catch(e){await writeFile('output/news-workflow/failure.log',logs+'\n'+e.stack);await writeFile('output/news-workflow/failure-state.json',JSON.stringify({counts,jobs:[...rows.values()].filter(r=>r.checkpoints)},null,2));throw e;}
 finally{await browser?.close();app?.kill();db.close();}

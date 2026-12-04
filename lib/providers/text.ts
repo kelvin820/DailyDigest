@@ -23,7 +23,7 @@ export class FixtureProvider implements TextModelProvider {
 }
 export type InvalidStructuredReply = {task:Task;model:string;attempt:number;content:string;validation:unknown};
 type ProviderOptions = { joinWriterSentenceItems?:boolean; responseFormat?: 'json_object' | 'prompt'; disableThinking?: boolean;
-  reasoningEffort?:'low';
+  reasoningEffort?:'low'; maxFormatRepairs?:number;
   onInvalidReply?:(reply:InvalidStructuredReply)=>Promise<void> };
 export class CompatibleProvider implements TextModelProvider {
   readonly cacheIdentity: string;
@@ -98,7 +98,7 @@ export class CompatibleProvider implements TextModelProvider {
         if(this.options.onInvalidReply)await this.options.onInvalidReply({task:input.task,model:input.model,
           attempt,content:typeof raw.choices?.[0]?.message?.content==='string'?
             raw.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi,'').slice(0,50000):'',validation:formatFeedback});
-        if (formatRepairs++ < 1 && attempt < 2) continue;
+        if (formatRepairs++ < (this.options.maxFormatRepairs??1) && attempt < 2) continue;
         throw Error('MODEL_SCHEMA_INVALID');
       }
     }
@@ -110,7 +110,7 @@ export class CompatibleProvider implements TextModelProvider {
 export const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 export const DEFAULT_NEMOTRON_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
 export class NvidiaProvider extends CompatibleProvider {
-  constructor(key: string, budget: BudgetPort, onInvalidReply?:ProviderOptions['onInvalidReply']) {
-    super(NVIDIA_BASE_URL, key, budget, { responseFormat: 'prompt', disableThinking: true,joinWriterSentenceItems:true,onInvalidReply });
+  constructor(key: string, budget: BudgetPort, onInvalidReply?:ProviderOptions['onInvalidReply'], options:Pick<ProviderOptions,'maxFormatRepairs'>={}) {
+    super(NVIDIA_BASE_URL, key, budget, { responseFormat: 'prompt', disableThinking: true,joinWriterSentenceItems:true,onInvalidReply,...options });
   }
 }

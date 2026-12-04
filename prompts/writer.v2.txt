@@ -23,6 +23,9 @@ that are not supported by the input. Omit optional details if necessary.
 Explain an essential technical term in simple words instead of changing its meaning.
 Do not infantilize older learners. Do not use sensationalism or clickbait.
 Use a clear headline without puns or difficult newspaper shorthand.
+When editorial_angle is supplied, preserve its source-supported hook in the headline and opening.
+Use a concrete subject, action and interesting outcome, rather than vague claims of a new discovery.
+A question headline is allowed only when the supplied facts answer it. Never manufacture surprise.
 Choose exactly two useful terms or phrases that appear in the body.
 Select them for this audience, educational value and the sense used in this article.
 A1: accessible, concrete everyday words, useful basic verbs, or an essential topic word explained simply; avoid trivial function words. Prefer useful simple words over optional technical jargon when possible.

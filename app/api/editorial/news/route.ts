@@ -6,7 +6,7 @@ import {requireEditor,editorOrigin,validSetupAuthorization} from '../../../../li
 import {documentStore,changeDocument} from '../../../../lib/editorial/web-store';
 import {webError,requestBody} from '../../../../lib/editorial/web-api';
 import {newsSources,newsTopics,newsSettingsSchema,getNewsSettings,saveNewsSettings,newsPlanKey,newsRoundKey,emptyNewsPlan,type NewsPlan,type NewsRound} from '../../../../lib/editorial/news-config';
-import {refreshNewsRound,selectNews} from '../../../../lib/editorial/news';
+import {refreshNewsRound,selectNews,replaceNewsStory} from '../../../../lib/editorial/news';
 import {createWebJob,jobKey,releaseKey} from '../../../../lib/editorial/web-jobs';
 import type {WebJob,WebRelease} from '../../../../lib/editorial/web-types';
 import {startEdition,startDaily} from '../../../../lib/editorial/background';
@@ -17,7 +17,9 @@ const schema=z.discriminatedUnion('action',[
  z.object({action:z.literal('inspect'),issueDate:z.iso.date()}).strict(),
  z.object({action:z.literal('settings'),settings:newsSettingsSchema}).strict(),
  z.object({action:z.literal('refresh'),issueDate:z.iso.date(),id:z.uuid()}).strict(),
+ z.object({action:z.literal('preview'),issueDate:z.iso.date(),id:z.uuid()}).strict(),
  z.object({action:z.literal('select'),issueDate:z.iso.date(),roundId:z.uuid(),ids:z.array(z.string()).max(4),by:z.enum(['manual','llm']).default('manual')}).strict(),
+ z.object({action:z.literal('replace'),issueDate:z.iso.date(),roundId:z.uuid(),id:z.string(),reason:z.string().trim().min(1).max(200)}).strict(),
  z.object({action:z.literal('generate'),issueDate:z.iso.date(),roundId:z.uuid(),ids:z.array(z.string()).length(4),direction:z.string().max(1200).default(''),id:z.uuid()}).strict(),
  z.object({action:z.literal('schedule'),issueDate:z.iso.date()}).strict(),
 ]);
@@ -34,7 +36,9 @@ export async function POST(req:Request){try{
  if(input.action==='inspect')return json(await state(input.issueDate));
  if(input.action==='settings')return json({settings:await saveNewsSettings(store,input.settings)});
  if(input.action==='refresh')return json({round:await refreshNewsRound(store,input.issueDate,input.id)});
+ if(input.action==='preview')return json({round:await refreshNewsRound(store,input.issueDate,input.id,{preview:true})});
  if(input.action==='select')return json({plan:await selectNews(store,input.issueDate,input.roundId,input.ids,input.by)});
+ if(input.action==='replace')return json({plan:await replaceNewsStory(store,input.issueDate,input.roundId,input.id,input.reason)});
  if(input.action==='schedule')return json({runId:await startDaily(store,input.issueDate)});
  await selectNews(store,input.issueDate,input.roundId,input.ids);
  const job=await createWebJob(store,input.id,{kind:'news',issueDate:input.issueDate,roundId:input.roundId,sourceIds:input.ids,direction:input.direction,imageGeneration:true,autoSelect:false});
