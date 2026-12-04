@@ -39,9 +39,11 @@ test('shortlist accepts only 8–10 real distinct events and four real recommend
 });
 test('shortlist is saved in the database, repeated request does not call the model again, and source failures stay visible',async()=>{
  const store=new Memory(),items=candidates(),id=randomUUID();let calls=0;
- const provider:TextModelProvider={async generateStructured(r){calls++;return {data:r.schema.parse(rank(items)),usage:{input_tokens:10,output_tokens:10}};}};
+ const quote='Researchers observed animals using simple tools to open food containers during several weeks of careful field observations.';
+ const provider:TextModelProvider={async generateStructured(r){calls++;return {data:r.schema.parse({stories:items.map((c,i)=>({id:c.id,titleZh:'故事 '+i,summaryZh:'研究員觀察動物使用工具。',hookZh:'動物會使用簡單工具打開食物容器。',takeawayZh:'認識動物使用工具的行為。',evidenceQuote:quote,category:c.category,eventKey:'event-'+i,roles:[['current','discovery','life'][i%3]],ratings:{surprise:4,relevance:4,importance:3,story:4},suitable:true}))}),usage:{input_tokens:10,output_tokens:10}};}};
  const collect=async()=>({candidates:items,failures:[{source:'unavailable feed',code:'SOURCE_HTTP_503'}]});
- const a=await refreshNewsRound(store,today(),id,{provider,collect}),b=await refreshNewsRound(store,today(),id,{provider,collect});
+ const read=async(c:NewsCandidate)=>({text:quote,url:c.url,readAt:new Date().toISOString(),source:newsSources[0]});
+ const a=await refreshNewsRound(store,today(),id,{provider,collect,read}),b=await refreshNewsRound(store,today(),id,{provider,collect,read});
  assert.equal(calls,1);assert.deepEqual(a,b);assert.equal(a.status,'ready');assert.equal(a.failures.length,1);assert.equal((await store.get<NewsPlan>(newsPlanKey(today())))!.roundId,id);
 });
 test('daily scheduling uses saved manual choices, otherwise LLM choices; an existing failed job is preserved without a second generation',async()=>{

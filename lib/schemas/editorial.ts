@@ -15,12 +15,14 @@ export const factSchema = z.object({
   claims: z.array(claimSchema).min(1), uncertainties: z.array(z.string()),
   update_reason: z.string().min(1).max(300).optional(),
   sensitivity: z.enum(['low', 'high']), is_demo: z.boolean(),
+  editorial_angle:z.object({hook_zh:z.string(),takeaway_zh:z.string(),evidence_quote:z.string(),source_id:z.string()}).strict().optional(),
 }).strict().superRefine((f, c) => {
   const ids = new Set(f.sources.map(s => s.source_id));
   if (ids.size !== f.sources.length) c.addIssue({ code: 'custom', message: 'Duplicate source ids' });
   for (const claim of f.claims) if (claim.supporting_source_ids.some(id => !ids.has(id))) c.addIssue({ code: 'custom', message: 'Claim references unread source' });
   if (!f.claims.some(claim => claim.must_keep)) c.addIssue({ code: 'custom', message: 'An event core must be marked must_keep' });
   if (new Set(f.claims.map(claim => claim.claim_id)).size !== f.claims.length) c.addIssue({ code: 'custom', message: 'Duplicate claim ids' });
+  if(f.editorial_angle&&(!ids.has(f.editorial_angle.source_id)||!f.sources.some(s=>s.source_id===f.editorial_angle!.source_id&&s.evidence.includes(f.editorial_angle!.evidence_quote))))c.addIssue({code:'custom',message:'Editorial angle must retain verified source evidence'});
 });
 export const writerSchema = z.object({ headline: z.string().min(1).max(130),
   body_paragraphs: z.array(z.string().min(1)).min(1).max(2), vocabulary: z.array(vocabularySchema).length(2),

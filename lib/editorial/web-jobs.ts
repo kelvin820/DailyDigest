@@ -144,7 +144,10 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
     if(job.input.kind!=='news'||!job.input.autoSelect)throw Error(code);
     job.rejectedNewsIds??=[];job.rejectedNewsIds.push(candidate.id);
     const round=await store.get<NewsRound>(newsRoundKey(job.input.roundId));
-    const next=[...(job.additionalNewsCandidates??[]),...(round?.candidates??[])].find(c=>!job.intakeCandidates!.some(i=>i.id===c.id)&&!job.rejectedNewsIds!.includes(c.id));
+    const originalId=job.input.sourceIds[job.intakeCandidates!.findIndex(c=>c.id===candidate.id)];
+    const role=round?.recommendations?.find(r=>r.id===originalId)?.role;
+    const choices=[...(job.additionalNewsCandidates??[]),...(round?.candidates??[])].filter(c=>!job.intakeCandidates!.some(i=>i.id===c.id)&&!job.rejectedNewsIds!.includes(c.id));
+    const next=choices.find(c=>role&&role!=='wildcard'&&c.angle?.roles.includes(role))??choices[0];
     if(!next)throw Error('NEWS_POOL_EXHAUSTED');
     job.intakeCandidates=job.intakeCandidates!.map(c=>c.id===candidate.id?next:c);event(job,'來源不可用，改選 shortlist 中的另一篇 · '+next.title);await saveJob(store,job);
    };
