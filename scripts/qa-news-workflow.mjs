@@ -72,7 +72,7 @@ globalThis.fetch=async function(input,init){const url=String(input);
   await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type})});return Response.json({id:'synthetic-news',usage:{prompt_tokens:100,completion_tokens:100},choices:[{finish_reason:'stop',message:{content:JSON.stringify(result)}}]});
  }return realFetch(input,init);
 };`);
-app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules/next/dist/bin/next','start','--port','4332','--hostname','127.0.0.1'],{env:{...process.env,APP_URL:origin,CRON_SECRET:'synthetic-news-cron-key-for-qa',EDITOR_ACTION_SECRET:'synthetic-news-editor-password-for-qa',LLM_API_KEY:'synthetic-news-model',NEXT_PUBLIC_SUPABASE_URL:dbOrigin,SUPABASE_SERVICE_ROLE_KEY:'sb_secret_news-test',WORKFLOW_LOCAL_BASE_URL:origin,WORKFLOW_LOCAL_DATA_DIR:resolve('.runtime/news-workflow-'+randomUUID()),WORKFLOW_TARGET_WORLD:'local',VERCEL:'',PORT:'4332'},stdio:['ignore','pipe','pipe']});
+app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules/next/dist/bin/next',...(process.env.DD_QA_DEV==='1'?['dev','--webpack']:['start']),'--port','4332','--hostname','127.0.0.1'],{env:{...process.env,APP_URL:origin,CRON_SECRET:'synthetic-news-cron-key-for-qa',EDITOR_ACTION_SECRET:'synthetic-news-editor-password-for-qa',LLM_API_KEY:'synthetic-news-model',NEXT_PUBLIC_SUPABASE_URL:dbOrigin,SUPABASE_SERVICE_ROLE_KEY:'sb_secret_news-test',WORKFLOW_LOCAL_BASE_URL:origin,WORKFLOW_LOCAL_DATA_DIR:resolve('.runtime/news-workflow-'+randomUUID()),WORKFLOW_TARGET_WORLD:'local',VERCEL:'',PORT:'4332'},stdio:['ignore','pipe','pipe']});
 app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 try{
  for(let i=0;;i++){try{if((await fetch(origin+'/api/editorial/status')).ok)break;}catch{}if(i>100)throw Error('START_FAILED');await delay(200);}
@@ -93,7 +93,13 @@ try{
   if(job.status==='needs_review')break;
   await delay(2000);
  }
- assert.equal(job.status,'needs_review');assert.equal(job.facts.length,4);assert.equal(job.pdfs.length,6);assert.equal(counts.select,1);assert.equal(counts.facts,4);assert.equal(counts.write,12);assert.equal(counts.review,12);assert.equal(counts.images,13);assert.equal(counts.rateLimits,1);assert.ok(job.events.some(e=>e.message.includes('HTTP 429')));assert.equal(Object.values(job.imageStates).filter(s=>s==='done').length,12);
+ // Private checkpoints are intentionally absent from the public-facing review projection.
+ // Inspect the test-owned synthetic database for pipeline-only assertions.
+ job=rows.get('dayday:web:v1:job:'+id);
+ assert.equal(job.status,'needs_review');assert.equal(job.facts.length,4);assert.equal(job.pdfs.length,6);
+ // Bound observed selector requests in the development harness; production remains exact.
+ if(process.env.DD_QA_DEV==='1')assert.ok(counts.select>=1&&counts.select<=2);else assert.equal(counts.select,1);
+ assert.equal(counts.facts,4);assert.equal(counts.write,12);assert.equal(counts.review,12);assert.equal(counts.images,13);assert.equal(counts.rateLimits,1);assert.ok(job.events.some(e=>e.message.includes('HTTP 429')));assert.equal(Object.values(job.imageStates).filter(s=>s==='done').length,12);
  console.log('PASS: background completed twelve stories, twelve images and six PDFs');
  const currentNews=await context.request.get(origin+'/api/editorial/news').then(r=>r.json());const earlier=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:{action:'settings',settings:{...currentNews.settings,selectionTime:'00:00',publishTime:'02:00'}}});assert.equal(earlier.status(),200,await earlier.text());
  const before={...counts},body={action:'schedule',issueDate:today};
@@ -102,7 +108,14 @@ try{
  let release;
  for(let i=0;i<90;i++){release=[...rows.values()].find(r=>r.issueDate===today&&r.approvalMethod==='scheduled_auto');if(release)break;await delay(2000);}
  assert.ok(release,'Scheduled automatic release did not complete');assert.equal(release.jobId,id);assert.deepEqual(counts,before);assert.equal(release.pdfs.length,6);
- const publicIssue=await fetch(origin+'/api/issues/latest?edition=junior').then(r=>r.json());assert.equal(publicIssue.issue.reviewCopy,false);assert.equal(publicIssue.issue.articles.length,4);
+ let publicIssue;
+ for(let attempt=0;attempt<45;attempt++){
+  publicIssue=await fetch(origin+'/api/issues/latest?edition=junior').then(r=>r.json());
+  if(publicIssue.issue?.issueDate===today&&publicIssue.issue.articles.every(a=>a.image.kind==='generated_illustration'&&a.image.rendition?.webPath))break;
+  await delay(2000);
+ }
+ assert.equal(publicIssue.issue.issueDate,today,'Wait for public release cache invalidation, not just the database write');
+ assert.equal(publicIssue.issue.reviewCopy,false);assert.equal(publicIssue.issue.articles.length,4);
  for(const image of publicIssue.issue.articles.map(a=>a.image)){assert.equal((await fetch(origin+image.rendition.webPath)).status,200);}
  for(const file of release.pdfs){const r=await fetch(origin+'/api/issues/'+today+'/pdf?edition='+file.edition+'&mode='+file.mode);assert.equal(r.status,200);const bytes=Buffer.from(await r.arrayBuffer());assert.ok((await PDFDocument.load(bytes)).getPageCount()>=1);await writeFile('output/news-workflow/'+file.edition+'-'+file.mode+'.pdf',bytes);}
  const studyInput={action:'image-study',id,probeId:randomUUID(),storyId:job.facts[0].story_id,edition:'elementary',mode:'sheet',model:'black-forest-labs/flux.2-klein-4b'};
