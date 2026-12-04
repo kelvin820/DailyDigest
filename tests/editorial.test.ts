@@ -15,6 +15,7 @@ import { CompatibleProvider, type TextModelProvider } from '../lib/providers/tex
 import { revisedPayload } from '../lib/schemas/revision';
 import {editions} from '../config/editions';
 import {renderPrint} from '../lib/render.mjs';
+import {compactWordTargets,settingsForReadingProfile} from '../config/reading-profiles';
 
 const date = '2026-11-17T00:00:00Z';
 const elementary = demoIssue('elementary');
@@ -29,6 +30,31 @@ const facts = elementary.articles.map(a => factSchema.parse({ story_id: a.storyI
 }));
 const goodReview = { factual_status: 'pass', level_fit: 'suitable', suitability: 'pass', issues: [], publish_recommendation: 'pass' };
 const options = { facts, issueDate: '2026-11-17', revision: 1, writerModel: 'fixture-writer', reviewerModel: 'fixture-reviewer' };
+test('compact copy is opt-in, keeps historical defaults intact, and snapshots shorter targets without extra model steps',async()=>{
+ const before=hash(editions),seen:string[]=[];
+ const provider:TextModelProvider={async generateStructured(input){
+  if(input.task==='review')return {data:input.schema.parse(goodReview),usage:{input_tokens:0,output_tokens:0}};
+  assert.equal(input.task,'write');seen.push(input.system);
+  assert.match(input.system,/SHORT DAILY READING EDITION/);
+  assert.match(input.system,/shorter does not mean harder or denser/);
+  const edition=input.system.match(/Audience edition: (elementary|junior|senior)/)![1] as keyof typeof editions;
+  const targets=compactWordTargets[edition];assert.ok(input.system.includes(`Suggested body length: ${targets.min}–${targets.max} words.`));
+  const {fact,previousLevelTerms=[]}=input.data as {fact:typeof facts[number];previousLevelTerms:string[]};
+  const a=demoIssue(edition).articles.find(a=>a.storyId===fact.story_id)!;
+  const vocabulary=[...new Set(a.bodyParagraphs.join(' ').match(/[A-Za-z]{4,}/g))].filter(t=>!previousLevelTerms.some(p=>learningTermKey(p)===learningTermKey(t))).slice(0,2).map(term=>({term,definitionEn:'Synthetic test definition',meaningZhHant:'測試詞義'}));
+  return {data:input.schema.parse({headline:a.headline,body_paragraphs:a.bodyParagraphs,vocabulary,used_claim_ids:['core'],omitted_optional_claim_ids:[],editorial_flags:[]}),usage:{input_tokens:0,output_tokens:0}};
+ }};
+ const store=memoryStore(),request={...options,facts:facts.slice(0,4),storyCount:4,provider,store,readingProfile:'compact-80-v1' as const};
+ await assert.rejects(produceEditions({...request,lengthPolicy:'strict'}),/COMPACT_REQUIRES_FOUR_STORY_ADVISORY/);
+ const result=await produceEditions(request);assert.equal(seen.length,12);
+ await produceEditions(request);assert.equal(seen.length,12,'repeating a compact preview must reuse its paid checkpoints');
+ for(const issue of result.editions){
+  assert.deepEqual(issue.readingRules,{...compactWordTargets[issue.edition],avg:editions[issue.edition].avg,maxSentence:editions[issue.edition].sentenceMax});
+  assert.equal(issue.targetCefr,editions[issue.edition].cefr);
+  assert.equal(settingsForReadingProfile(issue.edition),editions[issue.edition]);
+ }
+ assert.equal(hash(editions),before,'existing jobs and historical default hashes must not change');
+});
 function memoryStore() {
   const map = new Map<string, unknown>();
   return { get: async (k: string) => map.get(k), set: async (k: string, v: unknown) => { map.set(k, v); } };

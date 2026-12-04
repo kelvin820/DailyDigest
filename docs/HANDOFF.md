@@ -1,5 +1,11 @@
 # Daily Digest 接手入口
 
+2026-12-05：使用者核准先比較新舊選題品質，再接入自動出刊；另要求正文目標縮至原先約八成。選題改善優先於打卡等留存功能，方案為出版社與題材均衡的候選 pool、正文讀取後產生 8–10 篇 shortlist、以可核對的故事亮點組四篇、保留亮點到分級稿、可單篇換題。這套新版選題尚未接入正式流程，不可宣稱已完成或已部署。
+
+已新增可選 `readingProfile: 'compact-80-v1'`，供 `produceEditions` 的四篇 advisory 試稿使用：小學 32–48 詞、國中 48–72 詞、高中 72–96 詞，CEFR／句長與兩個生詞不變；省略次要資訊，不提高資訊密度或因單純詞數反覆重生。歷史 `editionSettings`、提示詞原檔及預設工作流程未變，既有付費 checkpoint 不受影響。**尚未修改新建 WebJob 的預設，也未部署。** 正式接入時須將新工作使用的 profile／targets 一起保存為快照，舊工作沒有此欄位則沿用舊設定，不能全域改預設後讓舊工作換 hash。
+
+人工編修的歷史長短對照在 `content/reading-preview/compact-80-sample.json`；沿用 11/22 的一篇已刊故事，三版為 52→42、65→52、88→72 詞。`node --import tsx scripts/preview-compact-reading.mjs --verify` 使用本機 `output/pdf/recovered-2026-11-22/` 的原稿與圖片，產出 `output/reading-preview/compact-80/index.html` 和桌面／手機截圖；可用 `DD_CHROME` 指向系統 Chrome。工具無遠端讀取、模型呼叫或雲端寫入，非今日新聞，也非新版自動選題或供應商生成的實測證據。原快取不存在時會明確失敗，不偷偷取代資料或呼叫模型。
+
 2026-11-29 最新：斷刊、審核唯讀、背景發布與速度修正見 [事故調查](INCIDENT_2026-11-29_PUBLICATION_SPEED.md)。18 日缺七圖、26 日未建立工作，不能當作 PDF 重試問題；不應為了排查而重新呼叫模型。
 
 2026-11-29：已核准雙頁交錯 PDF 版型，後續出刊採用 `alternating-v4`；舊刊 PDF 不重製。版型、測試與維護入口見 [PDF 模板說明](PDF_TEMPLATE.md)。

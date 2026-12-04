@@ -1,0 +1,30 @@
+{
+  "profile": "compact-80-v1",
+  "status": "editorial_sample_not_published",
+  "sourceIssue": "2026-11-22",
+  "storyId": "news-3d11fb1cb1a53fa666d3d7f1",
+  "method": "Edited from the three existing published DayDay copies for length comparison. No new source research, provider call, image generation or publication. This is a historical example, not today's news or a completed selection-pipeline comparison.",
+  "editions": {
+    "elementary": {
+      "bodyParagraphs": ["A new cookbook shares recipes from eight villages in Nepal. Local women share their food knowledge in the book. Binti Gurung started a group. It works to save food traditions. The group also wants to protect knowledge about wild plants and herbs."],
+      "vocabulary": [
+        {"term":"recipes","definitionEn":"instructions for making food","meaningZhHant":"食譜；料理方法"},
+        {"term":"herbs","definitionEn":"plants used in cooking","meaningZhHant":"香草"}
+      ]
+    },
+    "junior": {
+      "bodyParagraphs": ["The Lekhali Cookbook shares recipes from women's groups in eight villages in Nepal. Binti Gurung started the Natural Roots Foundation in 2017 to protect local Indigenous food traditions. The group records knowledge about wild plants and herbs from forests and mountains. It aims to save local food knowledge that was almost lost."],
+      "vocabulary": [
+        {"term":"Indigenous","definitionEn":"connected with the original people of a place","meaningZhHant":"原住民族的"},
+        {"term":"traditions","definitionEn":"ways of doing things passed down over time","meaningZhHant":"傳統"}
+      ]
+    },
+    "senior": {
+      "bodyParagraphs": ["The Lekhali Cookbook records recipes from women's groups in eight villages across four districts of Nepal. Binti Gurung founded the Natural Roots Foundation in 2017 to document Indigenous food heritage. It works with local communities to protect traditions involving foraged plants and herbs. Gurung says no single community can claim exclusive ownership of a traditional dish. Food practices change through shared interaction with the land, rather than belonging entirely to one community."],
+      "vocabulary": [
+        {"term":"foraged","definitionEn":"gathered from the wild for food","meaningZhHant":"採集的；野外採集的"},
+        {"term":"heritage","definitionEn":"traditions and knowledge passed down from earlier generations","meaningZhHant":"文化傳承；傳統"}
+      ]
+    }
+  }
+}
