@@ -44,6 +44,7 @@ if(mode==='inspect'){
  }
  console.log('SELECTION_RESULT '+JSON.stringify({id:result?.id,status:result?.status,error:result?.error,usage:result?.usage,count:result?.candidates.length,purpose:result?.purpose,assessedCount:result?.assessedCount,repairedIds:result?.repairedIds,inputCount:result?.inputCandidates?.length,preselectedCount:result?.preselectedIds?.length,readCount:result?.readCandidates?.length,rejected:result?.evidenceChecks?.filter(c=>!c.faithful||!c.evidenceSupportsHook||!c.studentSuitable).map(c=>({id:c.id,reason:c.reasonZh})),warnings:result?.warnings,resumedFrom:result?.resumedFrom}));
  console.log('SELECTION_ATTENTION '+JSON.stringify(result?.attentionEvents??[]));
+ console.log('SELECTION_FAILURES '+JSON.stringify(result?.failures??[]));
  for(const c of result?.candidates??[]){const role=result?.recommendations?.find(r=>r.id===c.id);console.log('SELECTION_STORY '+JSON.stringify({id:c.id,role:role?.role,fallback:role?.fallback,title:c.titleZh,originalTitle:c.title,url:c.url,publisher:c.publisher,attention:c.attention,summary:c.summaryZh,hook:c.angle?.hookZh,takeaway:c.angle?.takeawayZh,quote:c.angle?.evidenceQuote,ratings:c.angle?.ratings}));}
  if(result?.status!=='ready')throw Error('SELECTION_CHECK_NOT_READY');
 }

@@ -14,7 +14,7 @@ import {newsSources,getNewsSettings,newsRoundKey,newsPlanKey,emptyNewsPlan,newsR
 import type {WebRelease,WebFact} from './web-types';
 import {collectArchiveNews,articleDates} from './news-archive';
 import {hash} from '../pipeline/state.mjs';
-import {balancePublishers,researchCandidates,preselectionSchemaFor,preselectionPolicy,assessmentRequestSchemaFor,evidenceChecksSchemaFor,attentionChecksSchemaFor,evidencePassages,assessmentPolicy,assessmentScore,hasStoryValue,selectStoryMix} from './news-selection';
+import {balancePublishers,researchCandidates,preselectionSchemaFor,preselectionPolicy,assessmentRequestSchemaFor,evidenceChecksSchemaFor,attentionChecksSchemaFor,evidencePassages,assessmentPolicy,assessmentScore,hasStoryValue,hookNumbersSupported,selectStoryMix} from './news-selection';
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const clean=(s:unknown)=>load('<div>'+String(s??'')+'</div>')('div').text().replace(/\s+/g,' ').trim();
 const array=<T>(x:T|T[]|undefined):T[]=>Array.isArray(x)?x:x?[x]:[];
@@ -145,7 +145,8 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
    }
   })();
   const headlineSeeds=(['world','business','taiwan'] as const).flatMap(desk=>balancePublishers(available.filter(c=>c.headline?.desk===desk&&(c.headline?.rank??99)<5),2));
-  const seeds=[...headlineSeeds,...balancePublishers(available,new Set(available.map(c=>c.publisher)).size)];
+  const experienceSeeds=[...balancePublishers(available.filter(c=>c.category==='culture'),2),...balancePublishers(available.filter(c=>['nature','science','technology'].includes(c.category)),2)];
+  const seeds=[...headlineSeeds,...experienceSeeds,...balancePublishers(available,new Set(available.map(c=>c.publisher)).size)];
   const initial=resume?preselected:[...new Map([...pinned,...seeds,...preselected].map(c=>[c.id,c])).values()].slice(0,20);
   round.preselectedIds=initial.map(c=>c.id);round.stage='正在讀候選正文與核對亮點';await save();
   const readable:{candidate:NewsCandidate;read:NewsArticle}[]=[],deadline=Date.now()+45000;
@@ -198,10 +199,10 @@ Be accurate rather than reflexively negative. Explicitly attributed statements a
 faithful requires ALL concrete claims in the proposed headline, summary, hook and takeaway to follow from articleText, including correct names, numbers, uncertainty and which event/bridge/person is described.
 evidenceSupportsHook requires the supplied exact evidenceQuote itself to support the concrete hook, not merely mention the same topic. Newsletter promotions, related links and navigation are not evidence.
 studentSuitable judges the PROPOSED text for all three school editions, not incidental adult details omitted from the article. Confirmed elections, major-company leadership changes and peaceful public-figure obituaries are valid important news. Explain significance neutrally; do not reject them merely as politics, personnel announcements, finance or death. A proposal focusing on graphic/private adult details is unsuitable. Reject shopping guides, affiliate product roundups, gift recommendation lists, graphic deaths, traumatic survival, sexual-health product promotion, speculative doom/opinion and personnel speculation. Neutral reporting on serious public events can be suitable.
-Assign roles independently: current is an important concrete development; discovery is a scientific finding, animal or invention (not a social controversy); life is a human, cultural or everyday-life story (not a wildlife bridge). More than one can apply. Give a short Taiwan Traditional Chinese reason.
+Assign roles independently: current is an important concrete development; discovery is a scientific finding, animal or invention (not a social controversy); life is a human, cultural or everyday-life story (not a wildlife bridge). Political hearings and corporate controversies do not become life just because people are involved. More than one can apply. Give a short Taiwan Traditional Chinese reason.
 Use exact field names id, faithful, evidenceSupportsHook, studentSuitable, roles, reasonZh. Do not invent missing context.`,{candidates:batch.map((s,i)=>({id:'S'+(i+1),title:readable.find(r=>r.candidate.id===s.id)!.candidate.title,proposed:{titleZh:s.titleZh,summaryZh:s.summaryZh,hookZh:s.hookZh,takeawayZh:s.takeawayZh},category:s.category,evidenceQuote:s.evidenceQuote,articleText:readable.find(r=>r.candidate.id===s.id)!.read.text.slice(0,5500)}))},45000,1400,output=>{
       if(new Set(output.checks.map(c=>c.id)).size!==batch.length||output.checks.some(c=>!batch.some((_,i)=>'S'+(i+1)===c.id)))throw Error('NEWS_ASSESSMENT_INCOMPLETE');
-     });return reviewed.checks.map(c=>({...c,id:batch.find((_,i)=>'S'+(i+1)===c.id)!.id}));
+     });return reviewed.checks.map(c=>{const s=batch.find((_,i)=>'S'+(i+1)===c.id)!;return {...c,id:s.id,...(!hookNumbersSupported(s.hookZh,s.evidenceQuote)?{evidenceSupportsHook:false,reasonZh:'亮點中的數字未出現在所選原文證據，需重新選段或移除數字。'}:{})};});
   };
   const reviewable=assessed.stories.filter(s=>hasStoryValue(s)&&settings.topicIds.includes(s.category));
   const checkBatches=Array.from({length:Math.ceil(reviewable.length/5)},(_,i)=>reviewable.slice(i*5,i*5+5));
@@ -256,6 +257,7 @@ Use exact field names id, faithful, evidenceSupportsHook, studentSuitable, roles
   const first=[...new Map([...recommended,...kept as NewsCandidate[]].map(c=>[c.id,c])).values()];
   round.candidates=[...first,...balancePublishers(eligible.filter(c=>!first.some(p=>p.id===c.id)),10-first.length)];
   round.warnings=round.recommendations.filter(r=>r.fallback).map(r=>r.reason);
+  if(failedBatch)round.warnings.push(`已讀 ${readable.length} 篇，其中 ${readable.length-assessed.stories.length} 篇未完成正文評選，已排除；保留完整核對通過的候選。`);
   if(preselectionFallback)round.warnings.push('初篩回覆格式未通過，改用頭條與來源均衡候選；最終清單仍經逐篇正文及原文複核。');
   if(missing.length)round.warnings.push(`舊初篩有 ${missing.length} 篇未保存來源網址，已改由最新來源候選補位並重新核對正文。`);
   if(round.candidates.length<8)round.warnings.push('可核對的優質故事不足八篇，保留現有候選，不用未讀正文的故事湊數。');

@@ -84,6 +84,12 @@ export function researchCandidates(candidates:NewsCandidate[],limit:number){
  return [...new Map([...radar,...balancePublishers(candidates,limit)].map(c=>[c.url,c])).values()].slice(0,limit);
 }
 export const assessmentScore=(s:StoryAssessment)=>s.ratings.surprise*6+s.ratings.relevance*5+s.ratings.importance*4+s.ratings.story*5;
+// A hook's explicit numbers must occur in its selected short evidence, not
+// merely elsewhere in the article. Semantic checks remain necessary as well.
+export function hookNumbersSupported(hook:string,quote:string){
+ const numbers=(s:string)=>[...s.normalize('NFKC').replace(/(?<=\d),(?=\d)/g,'').matchAll(/\d+(?:\.\d+)?/g)].map(m=>m[0]);
+ const evidence=new Set(numbers(quote));return numbers(hook).every(n=>evidence.has(n));
+}
 export const hasStoryValue=(s:StoryAssessment)=>s.suitable&&s.ratings.story>=3&&Math.max(s.ratings.surprise,s.ratings.relevance,s.ratings.importance)>=3;
 export function selectStoryMix(candidates:NewsCandidate[],date:string,requiredIds:string[]=[]):RecommendedStory[]{
  if(candidates.length<4)throw Error('NEWS_POOL_TOO_SMALL');
@@ -92,6 +98,7 @@ export function selectStoryMix(candidates:NewsCandidate[],date:string,requiredId
  const fits=(c:NewsCandidate,role:StoryRole)=>role==='wildcard'||!!c.angle?.roles.includes(role)&&
   (role!=='discovery'||['nature','science','technology'].includes(c.category))&&
   (role!=='life'||['culture','business','world'].includes(c.category))&&
+  (role!=='life'||c.category==='culture'||!c.angle?.roles.includes('current'))&&
   (role!=='current'||end-Date.parse(c.publishedAt)<=48*3600000&&(c.angle?.ratings.importance??0)>=3);
  let best:NewsCandidate[]=[];let bestScore=-Infinity;
  function search(picked:NewsCandidate[]){

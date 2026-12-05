@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
-import {balancePublishers,researchCandidates,selectStoryMix,assessmentSchemaFor,assessmentPolicy,preselectionSchemaFor,preselectionPolicy,evidencePassages,type StoryAssessment} from '../lib/editorial/news-selection';
+import {balancePublishers,researchCandidates,selectStoryMix,assessmentSchemaFor,assessmentPolicy,preselectionSchemaFor,preselectionPolicy,evidencePassages,hookNumbersSupported,type StoryAssessment} from '../lib/editorial/news-selection';
 import {refreshNewsRound,parseNewsFeed,selectNews,replaceNewsStory,extractNewsFact,type NewsArticle} from '../lib/editorial/news';
 import {defaultNewsSettings,getNewsSettings,newsSettingsKey,newsSources,newsPlanKey,newsRoundKey,type NewsCandidate,type NewsPlan,type NewsRound} from '../lib/editorial/news-config';
 import {prepareScheduledJob} from '../lib/editorial/news-schedule';
@@ -194,7 +194,7 @@ test('small body batches bound model concurrency, settle siblings and reuse succ
  const id=randomUUID(),options={provider:batched,collect:async()=>({candidates:items,failures:[]}),read,preview:true};
  const partial=await refreshNewsRound(store,date(),id,options);
  assert.equal(partial.status,'ready');assert.equal(requests,5);assert.equal(active,0);assert.equal(peak,2);
- assert.equal(partial.assessedCount,10);assert.ok(partial.failures.some(f=>f.source==='正文分組 1'));
+ assert.equal(partial.assessedCount,10);assert.ok(partial.failures.some(f=>f.source.startsWith('正文分組 ')&&f.code==='MODEL_SCHEMA_INVALID'));
  const recovered=await refreshNewsRound(store,date(),randomUUID(),options);
  assert.equal(recovered.status,'ready');assert.equal(requests,7);assert.equal(recovered.usage.calls,2);
  assert.equal(await store.get(newsPlanKey(date())),null);
@@ -284,6 +284,13 @@ test('event attention counts distinct media rather than feeds and combines impac
  const old=multi.map(c=>({...c,publishedAt:new Date(now-3*86400000).toISOString()}));
  assert.ok(hot.score>attentionFor(old,4,now).score);
  assert.equal(hot.eventKey,attentionFor([...multi].reverse(),4,now).eventKey);
+});
+
+test('a short evidence passage must support explicit hook numbers, including normalized thousands and fullwidth digits',()=>{
+ assert.equal(hookNumbersSupported('研究分析 7,000 顆天體','the 7,000 real objects they analysed'),true);
+ assert.equal(hookNumbersSupported('氣溫達３２度','The temperature reached 32 degrees.'),true);
+ assert.equal(hookNumbersSupported('模型解出 50 題中的 49 題','The model corrected some subtle human errors.'),false);
+ assert.equal(hookNumbersSupported('科學家研究感測器','The sensor collected 105 samples.'),true);
 });
 
 test('only independently confirmed cross-media clusters affect attention and distinct-event selection',async()=>{
