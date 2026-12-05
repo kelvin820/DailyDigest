@@ -68,6 +68,7 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
  const publishedPlan=!!plan?.jobId&&published?.jobId===plan.jobId;
  if(!options.preview&&(plan?.jobId||plan?.lockedAt)&&!publishedPlan)throw Error('NEWS_SELECTION_LOCKED');
  if(!await store.create(key,round))return refreshNewsRound(store,date,id,options);
+ const selectionDeadline=Date.now()+270000;
  let saveTail=Promise.resolve();
  const save=()=>{const next=saveTail.then(async()=>{const v=round.version;round.version++;if(!await store.compare(key,v,structuredClone(round))){round.version=v;throw Error('NEWS_CONFLICT');}});saveTail=next.catch(()=>{});return next;};
  try{
@@ -97,7 +98,7 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
     if(options.maxModelRequests!==undefined&&modelRequests>=options.maxModelRequests)throw Error('NEWS_MODEL_REQUEST_LIMIT');
     modelRequests++;return budget.reserve(i,o);
    }};
-  })(),async reply=>{round.invalidReplies=[...(round.invalidReplies??[]),reply].slice(-2);await save();},{maxFormatRepairs:1,responseFormat:'json_schema'});
+  })(),async reply=>{round.invalidReplies=[...(round.invalidReplies??[]),reply].slice(-2);await save();},{maxFormatRepairs:0,responseFormat:'json_schema'});
   const providerIdentity=providerFor('identity').cacheIdentity||'injected-model';
   const model=process.env.SELECTOR_MODEL||DEFAULT_NEMOTRON_MODEL;
   const runSelection=async<T>(stage:string,schema:z.ZodType<T>,system:string,data:unknown,timeoutMs:number,maxOutputTokens:number,validate:(output:T)=>void=()=>{})=>{
@@ -105,7 +106,8 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
    const inputHash=hash({contract:'body-mix-v3',schema:z.toJSONSchema(schema),providerIdentity,model,system,data}),key=WEB_PREFIX+'news:selection-cache:'+inputHash;
    const cached=await store.get<{version:number;output:unknown}>(key);
    if(cached){const parsed=schema.parse(cached.output);validate(parsed);return parsed;}
-   const result=await providerFor(inputHash).generateStructured({task:'select',model,schema,system,data,timeoutMs,maxOutputTokens});
+   const remaining=selectionDeadline-Date.now();if(remaining<1000)throw Error('NEWS_SELECTION_TIME_LIMIT');
+   const result=await providerFor(inputHash).generateStructured({task:'select',model,schema,system,data,timeoutMs:Math.min(timeoutMs,remaining),maxOutputTokens});
    if(options.provider){round.usage.calls++;round.usage.inputTokens+=result.usage.input_tokens;round.usage.outputTokens+=result.usage.output_tokens;}
    const output=schema.parse(result.data);const checkpoint={inputHash,output,...(result.formatTransformations?.length?{formatTransformations:result.formatTransformations}:{})};round.selectionCheckpoint=checkpoint;round.selectionCheckpoints=[...(round.selectionCheckpoints??[]),{stage,...checkpoint}].slice(-12);await save();validate(output);
    await store.create(key,{version:1,output});return output;
@@ -137,7 +139,7 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
    }
    return pre.candidateIds.slice(0,20).map(id=>available[brief.findIndex(c=>c.id===id)]);
    }catch(error){
-    if(!(error instanceof z.ZodError)&&!(error instanceof Error&&['MODEL_SCHEMA_INVALID','INVALID_NEWS_SELECTION'].includes(error.message)))throw error;
+    if(!(error instanceof z.ZodError)&&!(error instanceof Error&&['MODEL_SCHEMA_INVALID','INVALID_NEWS_SELECTION','MODEL_TIMEOUT_OR_NETWORK','MODEL_RATE_LIMITED'].includes(error.message)))throw error;
     preselectionFallback=true;round.failures.push({source:'候選初篩',code:'NEWS_PREFILTER_FALLBACK'});
     // This only chooses which original sources to READ. Every story must still
     // pass body assessment and independent evidence checks before selection.
@@ -146,7 +148,10 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
   })();
   const headlineSeeds=(['world','business','taiwan'] as const).flatMap(desk=>balancePublishers(available.filter(c=>c.headline?.desk===desk&&(c.headline?.rank??99)<5),2));
   const experienceSeeds=[...balancePublishers(available.filter(c=>c.category==='culture'),2),...balancePublishers(available.filter(c=>['nature','science','technology'].includes(c.category)),2)];
-  const seeds=[...headlineSeeds,...experienceSeeds,...balancePublishers(available,new Set(available.map(c=>c.publisher)).size)];
+  const eventLeads=new Map<string,NewsCandidate>();
+  for(const c of available.filter(c=>c.attention).sort((a,b)=>b.attention!.score-a.attention!.score||(a.headline?.rank??99)-(b.headline?.rank??99)))if(!eventLeads.has(c.attention!.eventKey))eventLeads.set(c.attention!.eventKey,c);
+  const prominent=[...eventLeads.values()].slice(0,3);
+  const seeds=[...prominent,...headlineSeeds,...experienceSeeds,...balancePublishers(available,new Set(available.map(c=>c.publisher)).size)];
   const initial=resume?preselected:[...new Map([...pinned,...seeds,...preselected].map(c=>[c.id,c])).values()].slice(0,20);
   round.preselectedIds=initial.map(c=>c.id);round.stage='正在讀候選正文與核對亮點';await save();
   const readable:{candidate:NewsCandidate;read:NewsArticle}[]=[],deadline=Date.now()+45000;
@@ -178,7 +183,7 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
   const results:({stories:import('./news-selection').StoryAssessment[]}|Error)[]=Array(batches.length);let batchCursor=0;
   // Bound concurrency and await every started request, even when a sibling
   // fails. Successful groups stay cached and paid usage is always settled.
-  await Promise.all(Array.from({length:Math.min(2,batches.length)},async()=>{
+  await Promise.all(Array.from({length:Math.min(4,batches.length)},async()=>{
    while(batchCursor<batches.length){const index=batchCursor++,batch=batches[index];
     try{
     results[index]=await assessGroup(batch,`逐篇正文評選 ${index+1}/${batches.length}`);
@@ -207,7 +212,7 @@ Use exact field names id, faithful, evidenceSupportsHook, studentSuitable, roles
   const reviewable=assessed.stories.filter(s=>hasStoryValue(s)&&settings.topicIds.includes(s.category));
   const checkBatches=Array.from({length:Math.ceil(reviewable.length/5)},(_,i)=>reviewable.slice(i*5,i*5+5));
   const checks:(import('./news-selection').StoryEvidenceCheck[]|Error)[]=Array(checkBatches.length);let checkCursor=0;
-  await Promise.all(Array.from({length:Math.min(2,checkBatches.length)},async()=>{
+  await Promise.all(Array.from({length:Math.min(4,checkBatches.length)},async()=>{
    while(checkCursor<checkBatches.length){const index=checkCursor++,batch=checkBatches[index];
     try{
      checks[index]=await checkGroup(batch,`原文亮點獨立複核 ${index+1}/${checkBatches.length}`);
@@ -223,7 +228,8 @@ Use exact field names id, faithful, evidenceSupportsHook, studentSuitable, roles
   const repairable=reviewable.filter(s=>!accepted(round.evidenceChecks?.find(c=>c.id===s.id)))
    .filter(s=>acceptedCount<8||inputs.find(c=>c.id===s.id)&&readable.find(r=>r.candidate.id===s.id)?.candidate.headline)
    .sort((a,b)=>Number(!!readable.find(r=>r.candidate.id===b.id)?.candidate.headline)-Number(!!readable.find(r=>r.candidate.id===a.id)?.candidate.headline)||assessmentScore(b)-assessmentScore(a)).slice(0,5);
-  if(repairable.length)try{
+  if(repairable.length&&selectionDeadline-Date.now()<110000)round.failures.push({source:'候選修正',code:'NEWS_CORRECTION_TIME_LIMIT'});
+  if(repairable.length&&selectionDeadline-Date.now()>=110000)try{
    const repairInputs=repairable.map(s=>inputs.find(c=>c.id===s.id)!);
    const feedback=new Map(repairable.map(s=>[s.id,{previous:{titleZh:s.titleZh,summaryZh:s.summaryZh,hookZh:s.hookZh,takeawayZh:s.takeawayZh},reason:round.evidenceChecks?.find(c=>c.id===s.id)?.reasonZh}]));
    const repaired=await assessGroup(repairInputs,'重要候選原文修正',feedback);

@@ -87,7 +87,15 @@ export const assessmentScore=(s:StoryAssessment)=>s.ratings.surprise*6+s.ratings
 // A hook's explicit numbers must occur in its selected short evidence, not
 // merely elsewhere in the article. Semantic checks remain necessary as well.
 export function hookNumbersSupported(hook:string,quote:string){
- const numbers=(s:string)=>[...s.normalize('NFKC').replace(/(?<=\d),(?=\d)/g,'').matchAll(/\d+(?:\.\d+)?/g)].map(m=>m[0]);
+ const digits:Record<string,number>={'零':0,'〇':0,'一':1,'二':2,'兩':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
+ const units:Record<string,number>={'十':10,'百':100,'千':1000,'萬':10000,'億':100000000};
+ const integer=(s:string)=>{let total=0,section=0,current=0;for(const ch of s){if(ch in digits)current=digits[ch];else{const unit=units[ch];if(unit<10000)section+=(current||1)*unit;else if(unit===100000000)total=(total+section+current||1)*unit;else total+=(section+current||1)*unit;if(unit>=10000)section=0;current=0;}}return total+section+current;};
+ const words:Record<string,string>={zero:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10'};
+ const numbers=(s:string)=>{
+  const value=s.normalize('NFKC').replace(/(?<=\d),(?=\d)/g,'').replace(/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi,w=>words[w.toLowerCase()]);
+  const chinese=[...value.matchAll(/[零〇一二三四五六七八九十百千萬億兩]+(?=(?:\s*(?:到|至)\s*[零〇一二三四五六七八九十百千萬億兩]+)?\s*(?:年|天|日|週|周|月|小時|分鐘|秒|歲|題|人|位|件|個|篇|顆|呎|英尺|公尺|公里|公噸|噸|倍))/g)].map(m=>String(integer(m[0])));
+  return [...[...value.matchAll(/\d+(?:\.\d+)?/g)].map(m=>m[0]),...chinese];
+ };
  const evidence=new Set(numbers(quote));return numbers(hook).every(n=>evidence.has(n));
 }
 export const hasStoryValue=(s:StoryAssessment)=>s.suitable&&s.ratings.story>=3&&Math.max(s.ratings.surprise,s.ratings.relevance,s.ratings.importance)>=3;

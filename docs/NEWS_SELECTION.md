@@ -1,6 +1,6 @@
 # Daily Digest 選題與頭條雷達交接
 
-更新：2026-12-05。工作分支 `codex/story-selection-integration`。這批修改來源池、正文選題、跨媒體事件關注度、編輯室候選與診斷；保留三種程度、十二張 AI 插畫、六份 PDF、09:00 選題／12:00 發布及已核准 PDF 模板。
+更新：2026-12-06。工作分支 `codex/story-selection-integration`。這批修改來源池、正文選題、跨媒體事件關注度、編輯室候選與診斷；保留三種程度、十二張 AI 插畫、六份 PDF、09:00 選題／12:00 發布及已核准 PDF 模板。
 
 ## 四篇搭配
 
@@ -26,15 +26,15 @@ RSS 僅用來發現故事。依出版社與分類輪替，保留綜合／商業�
 ## 正文評選與失敗恢復
 
 - 讀正文四路並行、45 秒整體時限；保留 robots、網域、大小與歷史日期檢查。頁面中的 aside、newsletter、廣告區塊不作正文；Focus Taiwan 的 .paragraph 內容可讀。
-- 每五篇一組，兩組模型並行，評選每篇中文標題、摘要、亮點、收穫及適合位置。證據由模型選正文段落編號，伺服器還原原始 15–25 詞，避免抄引文、引號跳脫或字數出錯。
-- 再每五篇一組、兩組並行，獨立核對全部具體說法、亮點引文與學生適讀性。不能以通過結構化 schema 代替事實核對。
+- 每五篇一組，最多四組模型並行，評選每篇中文標題、摘要、亮點、收穫及適合位置。證據由模型選正文段落編號，伺服器還原原始 15–25 詞，避免抄引文、引號跳脫或字數出錯。
+- 再每五篇一組、最多四組並行，獨立核對全部具體說法、亮點引文與學生適讀性。不能以通過結構化 schema 代替事實核對。
 - 最多一次、五篇修正，優先保留重要頭條；修正後再核對。修正失敗保留原已通過候選，不放行未核對的新稿。原核對組失敗時，新核對記錄須併入，不可只更新既有 ID。
 - 通常 8–10 篇 shortlist；4–7 篇明確顯示不足；少於四篇停止。失敗的一組不抹除其他已完整核對的組；不把半份或缺欄回覆補預設值放行。
 - 初篩格式錯誤可回退到原始來源的頭條／出版社均衡研究池，但這些來源仍須讀正文並核對，不能把 RSS 當已驗證故事。
 - 每個模型步驟有獨立用量識別，未知用量不阻擋無關組；不偷偷重送未知請求。合法結果按 schema、提示、模型身份與輸入雜湊快取，換 round ID 不代表需要重付相同工作。
-- NVIDIA native JSON Schema 已以真實 API 測過。只有選題使用 responseFormat=json_schema，保留原 writer/reviewer 設定；供應商最多一次格式修正，原始失敗回覆與用量保存。
+- NVIDIA native JSON Schema 已以真實 API 測過。只有選題使用 responseFormat=json_schema，保留原 writer/reviewer 設定；選題不在供應商內部重試格式；原始失敗回覆與用量保存。Writer/reviewer 原設定不變。
 
-正常完整評選約初篩 1＋正文 4＋核對 4 次；有跨媒體群加 1，必要修正加 2，各步可能有一次有界格式修正。不是舊版的「最多兩次」。真實時間與品質必須看紀錄，不能承諾固定秒數。
+正常完整評選約初篩 1＋正文 4＋核對 4 次；有跨媒體群加 1，必要修正加 2，不額外重送相同格式錯誤。不是舊版的「最多兩次」。真實時間與品質必須看紀錄，不能承諾固定秒數。
 
 ## 編輯室與儲存
 
@@ -54,7 +54,7 @@ routine news API 不傳完整候選來源池、原始付費模型回覆和核對
 - `DD_QA_DEV=1 node scripts/qa-news-workflow.mjs --api-only`：RSS／模型／Supabase 合成隔離；真實 Next、Workflow、Chromium PDF；候選 10、文章 12、圖 12、PDF 6、429 接續、儲存故障恢復、冪等自動發布和公開下載已通過。不是外部模型品質驗收，也不是瀏覽器視覺驗收。
 - `scripts/probe-model-format.ts`：明確 flag、固定專案驗證；舊 configured 模型與 Ultra 的 native JSON Schema 均可工作，但舊模型有忽略 schema 的回覆。未輸出金鑰。
 - `scripts/probe-news-sources.ts`：來源／正文探測，不用模型或正式刊物寫入。
-- `scripts/check-live-selection.ts`：只由明確指定的 buildCommand 執行，綁定 2026-12-05 與 Marketplace Supabase；固定 UUID 防重付。驗證帳本為 usage:selection-verification:<UUID>，一般 preview 另有帳本，正式每日預算不提高。HTTP payload 不允許 verification 選項。
+- `scripts/check-live-selection.ts`：只由明確指定的 buildCommand 執行，綁定 2026-12-05／12-06 與 Marketplace Supabase；固定 UUID 防重付。驗證帳本為 usage:selection-verification:<UUID>，一般 preview 另有帳本，正式每日預算不提高。HTTP payload 不允許 verification 選項。
 - `scripts/check-live-editor-api.ts`：在雲端建置內啟動 127.0.0.1 的真實 Next，以正常登入流程測既有管理密碼；不輸出或匯出金鑰、cookie，不新增認證繞過端點。驗證 401／403／422、重播已完成預覽不重跑模型、既有三程度 API 及六份 PDF 的頁數與雜湊；不重新生成 PDF。
 
 ### 已取得真實證據
@@ -74,3 +74,17 @@ Production 環境有 EDITOR_ACTION_SECRET／LLM_API_KEY；一般 Preview 沒有�
 SELECTOR_MODEL 既有 Production secret 是舊模型；本次驗收部署以 build/runtime override 使用 `nvidia/nemotron-3-ultra-550b-a55b`，未改全域環境變數。若核准正式切換，也需對齊未來 Git 建置的 SELECTOR_MODEL。
 
 正式網址仍不切換。自動審批先前拒絕 promote，原因為授權限定獨立驗收部署；沒有以 alias、推 main 或其他方式繞過。完成最新實測與分支備份後，再取得正式切換授權。其他並行 reader-learning／compact-reading 工作須保留；正式發布前整合最新 main，不能退回舊讀者功能。
+
+
+## 12/06 接續修正與驗收
+
+- 已整合 GitHub main `35d90fb` 的測驗、朗讀及編輯室學習工具，保留雙方改動；合併提交 `5774cc8`。
+- 已通過 177 項單元／回歸測試與 TypeScript 檢查。測試紀錄 `.runtime/selection-final-177-tests.log`，不把隔離模型等同外部模型品質。
+- round `226ff6c7-8c08-48e5-9efa-430815ade2b2` 真實讀取、評選 20 篇，Ready 10 候選，11 次模型請求（input 77,493／output 7,580），約 209 秒。四篇中已保留仿生感測器與文物歸還文化故事。數字證據檢查擋下幾份原模型複核仍放行的錯配引文；不能將模型說 true 當成正確保證。
+- 此輪仍發現高關注事件可能在加入多樣性候選後被 20 篇上限擠出，現已先保留關注度最高的三個已核對事件代表，再放頭條／文化／發現席位。新增回歸測試，避免初篩漏選高關注事件。
+- 亮點數字檢查已涵蓋阿拉伯數字、全形字、千分逗號、常用中文數字及英文 zero–ten；它只是確定性附加檢查，不取代語意、單位、範圍與正文複核。
+- 選題最多四組並行，減少等待波次；本輪 270 秒模型工作期限，剩餘時間不足時跳過可選修正，保留核對通過的候選。新聞 API maxDuration=300，未使用付費延長。若不足四篇仍失敗，不放寬事實檢查。
+- 自動開啟編輯室刷新不再暗中寫回 pool 設定。已完成 preview／verification 可在診斷區點「查看已完成預覽」，重播原 round，不重跑付費模型。
+- 本機整合測試在合併學習工具後修正 API-only 模式的瀏覽器專用步驟。曾在同時執行重型測試時超過舊 180 秒發布等待，背景尚在重試預期注入的 PDF 儲存失敗；改為 360 秒有界等待及進度記錄，需單獨重跑完成驗證，不能誤記為已通過。
+- 本輪續測用 12/06 最新索引與獨立 round；既有 PDF 僅下載 12/05 六份，不為測試重製或發布刊物，同時監測兩天的 plan／release 與既有 job 未變。
+- 瀏覽器工具遇到 CDP Page.navigate／Focus 逾時，尚未完成最新畫面的視覺驗收，未建立保護繞過或抽取 cookie。

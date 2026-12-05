@@ -12,7 +12,7 @@ import type {WebJob,WebRelease} from '../../../../lib/editorial/web-types';
 import {startEdition,startDaily} from '../../../../lib/editorial/background';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
-export const maxDuration=240;
+export const maxDuration=300;
 const schema=z.discriminatedUnion('action',[
  z.object({action:z.literal('inspect'),issueDate:z.iso.date()}).strict(),
  z.object({action:z.literal('settings'),settings:newsSettingsSchema}).strict(),

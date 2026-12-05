@@ -193,7 +193,7 @@ test('small body batches bound model concurrency, settle siblings and reuse succ
  }};
  const id=randomUUID(),options={provider:batched,collect:async()=>({candidates:items,failures:[]}),read,preview:true};
  const partial=await refreshNewsRound(store,date(),id,options);
- assert.equal(partial.status,'ready');assert.equal(requests,5);assert.equal(active,0);assert.equal(peak,2);
+ assert.equal(partial.status,'ready');assert.equal(requests,5);assert.equal(active,0);assert.equal(peak,3);assert.ok(peak<=4);
  assert.equal(partial.assessedCount,10);assert.ok(partial.failures.some(f=>f.source.startsWith('正文分組 ')&&f.code==='MODEL_SCHEMA_INVALID'));
  const recovered=await refreshNewsRound(store,date(),randomUUID(),options);
  assert.equal(recovered.status,'ready');assert.equal(requests,7);assert.equal(recovered.usage.calls,2);
@@ -291,6 +291,10 @@ test('a short evidence passage must support explicit hook numbers, including nor
  assert.equal(hookNumbersSupported('氣溫達３２度','The temperature reached 32 degrees.'),true);
  assert.equal(hookNumbersSupported('模型解出 50 題中的 49 題','The model corrected some subtle human errors.'),false);
  assert.equal(hookNumbersSupported('科學家研究感測器','The sensor collected 105 samples.'),true);
+ assert.equal(hookNumbersSupported('機器人仍需四到五年','Astra was a turning point.'),false);
+ assert.equal(hookNumbersSupported('機器人仍需四到五年','It will take four to five years.'),true);
+ assert.equal(hookNumbersSupported('地下近十呎','The roughly 5-foot-8 sculpture was found.'),false);
+ assert.equal(hookNumbersSupported('十萬人參與','There were 100,000 participants.'),true);
 });
 
 test('only independently confirmed cross-media clusters affect attention and distinct-event selection',async()=>{
@@ -310,4 +314,17 @@ test('current-news slot favours verified broad attention over a higher raw curio
  items[0].score=60;
  const major={...items[0],attention:attentionFor([{...items[0],publisher:'BBC',headline:{desk:'world',rank:0}},{...items[4],publisher:'The Guardian'}],5)};
  assert.equal(selectStoryMix([major,...items.slice(1)],date())[0].id,major.id);
+});
+
+test('a confirmed prominent event remains in the reading pool even when the initial model omits it',async()=>{
+ const items=candidates(30),store=new Memory(),base=provider(items);
+ const model:TextModelProvider={async generateStructured(r){
+  if(r.system.includes('Preselect up to'))return {data:r.schema.parse({candidateIds:Array.from({length:20},(_,i)=>'C'+(i+1)),headlineGroups:[{candidateIds:['C29','C30'],importance:5}]}),usage:{input_tokens:1,output_tokens:1}};
+  if(r.system.startsWith('Verify proposed cross-media'))return {data:r.schema.parse({checks:[{id:'G1',sameEvent:true}]}),usage:{input_tokens:1,output_tokens:1}};
+  return base.p.generateStructured(r);
+ }};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:model,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
+ const members=round.attentionEvents![0].candidateIds;
+ assert.ok(round.preselectedIds?.some(id=>members.includes(id)));
+ assert.ok(members.includes(round.recommendations![0].id));
 });

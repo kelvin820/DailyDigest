@@ -102,7 +102,7 @@ try{
  for(const width of [375,1440]){await page.setViewportSize({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'output/news-workflow/shortlist-'+width+'.png',fullPage:true});}
  await page.getByRole('button',{name:'以這四篇生成三種程度'}).click();await page.waitForURL('**/editor/jobs/*',{timeout:120000});id=page.url().split('/').at(-1);await page.close();
  }
- console.log('Closed browser page; checking background execution');
+ console.log(apiOnly?'API selection saved; checking background execution':'Closed browser page; checking background execution');
  let job;
  for(let i=0;i<180;i++){
   const response=await context.request.get(origin+'/api/editorial/jobs/'+id);assert.equal(response.status(),200);job=(await response.json()).job;
@@ -133,7 +133,7 @@ try{
  const schedule=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:body});assert.equal(schedule.status(),200,await schedule.text());const run=(await schedule.json()).runId;
  const again=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:body});assert.equal((await again.json()).runId,run);
  let release;
- for(let i=0;i<90;i++){release=[...rows.values()].find(r=>r.issueDate===today&&r.approvalMethod==='scheduled_auto');if(release)break;await delay(2000);}
+ for(let i=0;i<180;i++){release=[...rows.values()].find(r=>r.issueDate===today&&r.approvalMethod==='scheduled_auto');if(release)break;if(i%15===0)console.log('Waiting for final PDF checks and scheduled release: '+(i*2)+'s');await delay(2000);}
  assert.ok(release,'Scheduled automatic release did not complete');assert.equal(release.jobId,id);assert.deepEqual(counts,before);assert.equal(release.pdfs.length,6);
  let publicIssue;
  for(let attempt=0;attempt<45;attempt++){

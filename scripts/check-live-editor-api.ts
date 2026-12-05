@@ -12,11 +12,11 @@ import type {WebRelease} from '../lib/editorial/web-types';
 
 if(process.env.DD_SELECTION_API_TEST!=='1'||process.env.VERCEL_ENV!=='production')throw Error('EXPLICIT_SERVER_API_TEST_REQUIRED');
 const config=databaseConfiguration();if(config.source!=='marketplace'||new URL(config.url||'').hostname!=='oaeihtxvtljnpzuxqtvc.supabase.co')throw Error('API_CHECK_PROJECT_MISMATCH');
-const date=z.iso.date().parse(process.env.DD_SELECTION_CHECK_DATE);if(date!=='2026-12-05')throw Error('API_CHECK_DATE_MISMATCH');
+const date=z.enum(['2026-12-05','2026-12-06']).parse(process.env.DD_SELECTION_CHECK_DATE),publishedDate='2026-12-05';
 const roundId=z.uuid().parse(process.env.DD_SELECTION_API_ROUND),store=documentStore();
-const [round,release]=await Promise.all([store.get<NewsRound>(newsRoundKey(roundId)),store.get<WebRelease>(WEB_PREFIX+'release:'+date)]);
+const [round,release]=await Promise.all([store.get<NewsRound>(newsRoundKey(roundId)),store.get<WebRelease>(WEB_PREFIX+'release:'+publishedDate)]);
 if(!round||round.status!=='ready'||round.issueDate!==date||!release)throw Error('API_CHECK_READY_DATA_REQUIRED');
-const fingerprint=async()=>createHash('sha256').update(JSON.stringify(await Promise.all([store.get(newsPlanKey(date)),store.get(WEB_PREFIX+'release:'+date),store.get(WEB_PREFIX+'job:'+release.jobId)]))).digest('hex');
+const fingerprint=async()=>createHash('sha256').update(JSON.stringify(await Promise.all([store.get(newsPlanKey(date)),store.get(WEB_PREFIX+'release:'+date),store.get(newsPlanKey(publishedDate)),store.get(WEB_PREFIX+'release:'+publishedDate),store.get(WEB_PREFIX+'job:'+release.jobId)]))).digest('hex');
 const before=await fingerprint(),roundBefore=JSON.stringify(round);
 const base='http://127.0.0.1:4352';
 const server=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'start','--hostname','127.0.0.1','--port','4352'],{env:{...process.env,PORT:'4352',NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','ignore','ignore']});
@@ -33,24 +33,24 @@ try{
  await request('/api/editorial/news?date='+date,401);
  const secret=process.env.EDITOR_ACTION_SECRET?.trim();if(!secret)throw Error('API_EDITOR_CONFIGURATION_MISSING');
  const login=await request('/api/editorial/session',200,{secret});cookie=login.headers.get('set-cookie')?.split(';')[0]||'';if(!cookie)throw Error('API_SESSION_NOT_SET');
- const state=await request('/api/editorial/news?date='+date,200).then(r=>r.json());if(!state.published||state.progress?.articles!==12||state.progress?.pdfs!==6)throw Error('API_PUBLISHED_STATE_MISMATCH');
+ const state=await request('/api/editorial/news?date='+publishedDate,200).then(r=>r.json());if(!state.published||state.progress?.articles!==12||state.progress?.pdfs!==6)throw Error('API_PUBLISHED_STATE_MISMATCH');
  await request('/api/editorial/news?date='+date+'&diagnostics=1',200);
  await request('/api/editorial/news',422,{action:'preview',issueDate:date,id:randomUUID(),verification:true});
  await request('/api/editorial/news',403,{action:'preview',issueDate:date,id:roundId},{Origin:'https://untrusted.example'});
  const replay=await request('/api/editorial/news',200,{action:'preview',issueDate:date,id:roundId}).then(r=>r.json());
  if(replay.round.id!==roundId||replay.round.status!=='ready'||JSON.stringify(await store.get(newsRoundKey(roundId)))!==roundBefore)throw Error('API_REPLAY_CHANGED_PAID_ROUND');
  for(const edition of ['elementary','junior','senior']){
-  const published=await request('/api/issues/'+date+'?edition='+edition,200).then(r=>r.json());if(published.issue?.articles?.length!==4)throw Error('API_ISSUE_ARTICLE_COUNT');
+  const published=await request('/api/issues/'+publishedDate+'?edition='+edition,200).then(r=>r.json());if(published.issue?.articles?.length!==4)throw Error('API_ISSUE_ARTICLE_COUNT');
  }
  for(const file of release.pdfs){
-  const response=await fetch(base+'/api/issues/'+date+'/pdf?edition='+file.edition+'&mode='+file.mode,{signal:AbortSignal.timeout(60000)});
+  const response=await fetch(base+'/api/issues/'+publishedDate+'/pdf?edition='+file.edition+'&mode='+file.mode,{signal:AbortSignal.timeout(60000)});
   if(!response.ok||!response.headers.get('content-type')?.includes('application/pdf'))throw Error('API_PDF_DOWNLOAD_FAILED');
   const bytes=new Uint8Array(await response.arrayBuffer()),hash=createHash('sha256').update(bytes).digest('hex'),pages=(await PDFDocument.load(bytes)).getPageCount();
   if(hash!==file.sha256||pages!==file.pages)throw Error('API_PDF_HASH_OR_PAGES_MISMATCH');
   pdfs.push({edition:file.edition,mode:file.mode,pages,hashMatches:true});
  }
  if(before!==await fingerprint())throw Error('API_CHECK_LIVE_DOCUMENT_CHANGED');
- console.log('LIVE_EDITOR_API_RESULT '+JSON.stringify({date,roundId,checks,pdfs,replayedWithoutModel:true,liveDocumentsUnchanged:true,realNextServer:true,realSupabase:true,browserVisual:false}));
+ console.log('LIVE_EDITOR_API_RESULT '+JSON.stringify({date,publishedDate,roundId,checks,pdfs,replayedWithoutModel:true,liveDocumentsUnchanged:true,realNextServer:true,realSupabase:true,browserVisual:false}));
 }finally{
  server.kill('SIGTERM');await Promise.race([once(server,'exit'),new Promise(r=>setTimeout(r,3000))]);
 }

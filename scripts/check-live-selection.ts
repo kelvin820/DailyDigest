@@ -8,14 +8,13 @@ import {refreshNewsRound} from '../lib/editorial/news';
 
 const mode=process.env.DD_SELECTION_CHECK;
 if(mode!=='inspect'&&mode!=='resume-preview'&&mode!=='fresh-preview')throw Error('EXPLICIT_SELECTION_CHECK_REQUIRED');
-const date=process.env.DD_SELECTION_CHECK_DATE;
-if(date!=='2026-12-05')throw Error('SELECTION_CHECK_DATE_MISMATCH');
+const date=z.enum(['2026-12-05','2026-12-06']).parse(process.env.DD_SELECTION_CHECK_DATE);
 if(process.env.VERCEL_ENV!=='production')throw Error('PRODUCTION_CONFIGURATION_REQUIRED');
 const config=databaseConfiguration();
 if(config.source!=='marketplace'||new URL(config.url||'').hostname!=='oaeihtxvtljnpzuxqtvc.supabase.co')throw Error('SELECTION_CHECK_PROJECT_MISMATCH');
 const store=documentStore(),failedId=z.uuid().parse(process.env.DD_SELECTION_CHECK_ROUND||'6eed2c9d-d934-4368-a33d-840bb80a40f8');
 const failed=await store.get<NewsRound>(newsRoundKey(failedId));
-if(!failed||failed.issueDate!==date||mode!=='inspect'&&failed.status!=='failed')throw Error('SELECTION_CHECK_ROUND_MISMATCH');
+if(!failed||mode!=='fresh-preview'&&failed.issueDate!==date||mode!=='inspect'&&failed.status!=='failed')throw Error('SELECTION_CHECK_ROUND_MISMATCH');
 const output=failed.selectionCheckpoint?.output as {stories?:unknown[]}|undefined;
 console.log('SELECTION_PRIOR '+JSON.stringify({id:failed.id,status:failed.status,error:failed.error,expected:failed.preselectedIds?.length,received:output?.stories?.length,usage:failed.usage,model:failed.invalidReplies?.[0]?.model}));
 if(mode==='inspect'){
@@ -26,7 +25,7 @@ if(mode==='inspect'){
  for(const reply of broken?.invalidReplies??[])for(let i=0;i<reply.content.length;i+=1000)console.log('SELECTION_RAW '+JSON.stringify({offset:i,text:reply.content.slice(i,i+1000)}));
 }else{
  const fingerprint=async()=>createHash('sha256').update(JSON.stringify(await Promise.all([
-  store.get(newsPlanKey(date)),store.get(WEB_PREFIX+'release:'+date),store.get(WEB_PREFIX+'job:677184b6-5cd8-4836-9539-43ddca7155f8')
+  store.get(newsPlanKey(date)),store.get(WEB_PREFIX+'release:'+date),store.get(newsPlanKey('2026-12-05')),store.get(WEB_PREFIX+'release:2026-12-05'),store.get(WEB_PREFIX+'job:677184b6-5cd8-4836-9539-43ddca7155f8')
  ]))).digest('hex');
  const before=await fingerprint();
  // Stable ID prevents a deploy retry from repeating paid requests.
