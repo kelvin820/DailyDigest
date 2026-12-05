@@ -5,19 +5,23 @@ import {publicationEditions} from './event-date';
 import {newsPlanKey,type NewsPlan} from './news-config';
 import type {WebJob,WebPdf,WebRelease} from './web-types';
 import type {Edition} from '../../config/editions';
+import {learningFingerprint,lockLearning} from './learning-quizzes';
 
-export type PublicationTask={version:number;jobId:string;fingerprint:string;status:'preparing'|'failed'|'published';attempt:number;pdfs:WebPdf[];approvedAt:string;updatedAt:string;runId?:string;error?:string|null;failures?:{at:string;detail:string}[]};
+export type PublicationTask={version:number;jobId:string;fingerprint:string;learningFingerprint?:string;status:'preparing'|'failed'|'published';attempt:number;pdfs:WebPdf[];approvedAt:string;updatedAt:string;runId?:string;error?:string|null;failures?:{at:string;detail:string}[]};
 export const publicationTaskKey=(id:string,fingerprint:string)=>WEB_PREFIX+'manual-publication:'+id+':'+fingerprint;
 const now=()=>new Date().toISOString();
 export async function checkedPublicationJob(store:DocumentStore,id:string,fingerprint:string){
  const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(jobFingerprint(job)!==fingerprint)throw Error('REVIEW_VERSION_CHANGED');
+ const task=await store.get<PublicationTask>(publicationTaskKey(id,fingerprint));
+ if(job.learningVersion&&task&&task.learningFingerprint!==learningFingerprint(job))throw Error('QUIZ_REVIEW_CHANGED');
  if(!canPublishWebJob(job))throw Error('PUBLICATION_CHECKS_FAILED');return job;
 }
-export async function queuePublication(store:DocumentStore,id:string,fingerprint:string){
- await checkedPublicationJob(store,id,fingerprint);
- return changeDocument<PublicationTask>(store,publicationTaskKey(id,fingerprint),()=>({version:0,jobId:id,fingerprint,status:'preparing',attempt:1,pdfs:[],approvedAt:now(),updatedAt:now()}),task=>{
-  if(task.status==='failed'){task.status='preparing';task.attempt++;task.error=null;delete task.runId;task.updatedAt=now();}
+export async function queuePublication(store:DocumentStore,id:string,fingerprint:string,expectedLearning?:string){
+ const current=await store.get<WebJob>(jobKey(id));if(!current||jobFingerprint(current)!==fingerprint||!canPublishWebJob(current))throw Error('PUBLICATION_CHECKS_FAILED');
+ await lockLearning(store,id,expectedLearning);
+ return changeDocument<PublicationTask>(store,publicationTaskKey(id,fingerprint),()=>({version:0,jobId:id,fingerprint,...(expectedLearning?{learningFingerprint:expectedLearning}:{}),status:'preparing',attempt:1,pdfs:[],approvedAt:now(),updatedAt:now()}),task=>{
+  if(task.status==='failed'){task.status='preparing';task.attempt++;task.learningFingerprint=expectedLearning;task.approvedAt=now();task.error=null;delete task.runId;task.updatedAt=now();}
  });
 }
 export async function preparePublicationEdition(store:DocumentStore,id:string,fingerprint:string,edition:Edition,render:(job:WebJob,edition:Edition,folder:string,fingerprint:string)=>Promise<WebPdf[]>){

@@ -24,6 +24,13 @@ export function subscribe(notify: () => void) {
   window.addEventListener('storage', notify); window.addEventListener(eventName, notify);
   return () => { window.removeEventListener('storage', notify); window.removeEventListener(eventName, notify); };
 }
+export function listSettings(prefix:string):[string,string|null][]{
+  if(typeof window==='undefined')return [];
+  const values=new Map<string,string|null>();
+  try{for(let i=0;i<window.localStorage.length;i++){const key=window.localStorage.key(i);if(key?.startsWith(prefix))values.set(key,window.localStorage.getItem(key));}}catch{persistent=false;}
+  for(const [key,value] of fallback)if(key.startsWith(prefix))values.set(key,value);
+  return [...values.entries()].sort(([a],[b])=>a.localeCompare(b));
+}
 
 function subscribeDay(notify:()=>void){
   const timer=window.setInterval(notify,30000);

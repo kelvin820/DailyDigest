@@ -9,10 +9,13 @@ import {useReadingProgress,useDeviceDay,readSetting,writeSetting} from '../lib/r
 import {ArticleContent} from './Article';
 import {BrandLogo} from './BrandLogo';
 import {ReadingStatus,VocabularyNotebook,VocabularySave,WeeklyReading} from './ReaderLearning';
+import {ReadingQuiz,useReadingQuizzes,WeeklyQuizScore} from './ReadingQuiz';
+import {ArticleSpeech,useArticleSpeech} from './ArticleSpeech';
 
 export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scope:string;currentDate:string;storyId?:string}){
   const router=useRouter(),progress=useReadingProgress(issue,scope),today=useDeviceDay();
   const {profile,read,changeProfile,toggle,reset,canPersist,learning,completionAt}=progress;
+  const quizzes=useReadingQuizzes(issue),speech=useArticleSpeech(issue.issueDate+':'+issue.edition+':'+(storyId??'')+':'+profile);
   const conf=editions[issue.edition],count=issue.articles.length,cn=count===4?'四':'八';
   const firstUnread=issue.articles.find(a=>!read.includes(a.storyId));
   const continueHref=firstUnread?(storyId?`/issues/${issue.issueDate}?edition=${issue.edition}`:'')+'#story-'+encodeURIComponent(firstUnread.storyId):undefined;
@@ -23,6 +26,7 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
       router.replace('/issues/'+issue.issueDate+(storyId?'/stories/'+storyId:'')+'?edition='+preferred);
   },[scope,issue.issueDate,issue.edition,storyId,router]);
   function changeEdition(e:Edition){
+    speech.stop();
     writeSetting('dd-edition:'+scope,e);
     router.push('/issues/'+issue.issueDate+(storyId?'/stories/'+storyId:'')+'?edition='+e);
   }
@@ -42,12 +46,13 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <ReadingStatus state={learning} today={today} complete={read.length===count} completionAt={completionAt} currentIssue={issue.issueDate===today} count={count} remaining={count-read.length} continueHref={continueHref}/>
     {storyId&&<Link className="back" href={'/issues/'+issue.issueDate+'?edition='+issue.edition}>← 返回本期{cn}則</Link>}
     <section className={storyId?'story-detail':'article-grid'}>{issue.articles.filter(a=>!storyId||a.storyId===storyId).map(a=><article className="article" id={'story-'+a.storyId} key={a.storyId}>
-      <ArticleContent article={a}/><VocabularySave article={a} cards={learning.cards} onSave={progress.saveWord}/>
+      <ArticleSpeech article={a} speech={speech}/><ArticleContent article={a}/><VocabularySave article={a} cards={learning.cards} onSave={progress.saveWord}/>
+      {quizzes[a.storyId]&&<ReadingQuiz quiz={quizzes[a.storyId]} scope={scope} profile={profile} date={issue.issueDate} storyId={a.storyId} edition={issue.edition}/>}
       <div className="article-actions"><Link href={'/issues/'+issue.issueDate+'/stories/'+a.storyId+'?edition='+issue.edition}>放大閱讀 <ArrowUpRight size={14}/></Link><button aria-pressed={read.includes(a.storyId)} onClick={()=>toggle(a.storyId)}>{read.includes(a.storyId)?<><Check size={15}/> 已讀完</>:'讀完了 ○'}</button></div>
     </article>)}</section>
     <div className="end-note"><span>✦</span><h2>{read.length===count?'今天的'+cn+'則，讀完了！':'A little reading. A wider world.'}</h2><p>{read.length===count?'辛苦了，留一點好奇心給明天。':'每天一點英文，認識更大的世界。'}</p></div>
     <VocabularyNotebook key={scope+':'+profile} state={learning} today={today} onBegin={progress.beginReview} onAnswer={progress.answerReview} onRemove={progress.removeWord}/>
-    <WeeklyReading state={learning} today={today} issueDate={issue.issueDate} edition={issue.edition}/>
+    <WeeklyReading state={learning} today={today} issueDate={issue.issueDate} edition={issue.edition}><WeeklyQuizScore scope={scope} profile={profile} today={today}/></WeeklyReading>
     <footer className="publisher-footer"><BrandLogo/><span>{canPersist?'閱讀紀錄儲存在此裝置':'瀏覽器未允許儲存，重整後可能清除閱讀紀錄'}</span></footer>
   </main>;
 }
