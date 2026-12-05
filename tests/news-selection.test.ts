@@ -1,14 +1,15 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
-import {balancePublishers,selectStoryMix,assessmentSchemaFor,assessmentPolicy,evidencePassages,type StoryAssessment} from '../lib/editorial/news-selection';
-import {refreshNewsRound,selectNews,replaceNewsStory,extractNewsFact,type NewsArticle} from '../lib/editorial/news';
-import {defaultNewsSettings,newsSources,newsPlanKey,newsRoundKey,type NewsCandidate,type NewsPlan,type NewsRound} from '../lib/editorial/news-config';
+import {balancePublishers,researchCandidates,selectStoryMix,assessmentSchemaFor,assessmentPolicy,preselectionSchemaFor,preselectionPolicy,evidencePassages,type StoryAssessment} from '../lib/editorial/news-selection';
+import {refreshNewsRound,parseNewsFeed,selectNews,replaceNewsStory,extractNewsFact,type NewsArticle} from '../lib/editorial/news';
+import {defaultNewsSettings,getNewsSettings,newsSettingsKey,newsSources,newsPlanKey,newsRoundKey,type NewsCandidate,type NewsPlan,type NewsRound} from '../lib/editorial/news-config';
 import {prepareScheduledJob} from '../lib/editorial/news-schedule';
 import type {DocumentStore} from '../lib/editorial/web-store';
 import type {TextModelProvider} from '../lib/providers/text';
 import type {WebJob} from '../lib/editorial/web-types';
 import {jobKey} from '../lib/editorial/web-jobs';
+import {attentionFor} from '../lib/editorial/news-attention';
 class Memory implements DocumentStore{
  rows=new Map<string,unknown>();
  async get<T>(k:string){return structuredClone(this.rows.get(k)??null) as T|null;}
@@ -23,8 +24,8 @@ const assessment=(c:NewsCandidate,i:number):StoryAssessment=>({id:c.id,titleZh:'
 const read=async(c:NewsCandidate):Promise<NewsArticle>=>({text:quote+'\nA second source paragraph with further details.',url:c.url,source:newsSources[0],readAt:new Date().toISOString()});
 function provider(items:NewsCandidate[],map=(s:StoryAssessment)=>s){
  let calls=0;const requests:unknown[]=[];
- const p:TextModelProvider={async generateStructured(r){calls++;requests.push(r.data);const data=r.data as {candidates:{id:string}[]};
-  const output=r.system.includes('Preselect up to')?{candidateIds:data.candidates.slice(0,20).map(c=>c.id)}:{stories:data.candidates.map(c=>{const {evidenceQuote,...s}=map(assessment(items.find(x=>x.id===c.id)!,items.findIndex(x=>x.id===c.id)));return {...s,evidenceIndex:evidenceQuote===quote?0:999};})};
+ const p:TextModelProvider={async generateStructured(r){calls++;requests.push(r.data);const data=r.data as {candidates:{id:string;title?:string}[]};
+  const output=r.system.startsWith('Verify DayDay')?{checks:data.candidates.map(c=>({id:c.id,faithful:true,evidenceSupportsHook:true,studentSuitable:true,roles:['current','discovery','life'],reasonZh:'Synthetic verification only.'}))}:r.system.includes('Preselect up to')?{candidateIds:data.candidates.slice(0,20).map(c=>c.id),headlineGroups:[]}:{stories:data.candidates.map(c=>{const {evidenceQuote,...s}=map(assessment(items.find(x=>x.title===c.title)!,items.findIndex(x=>x.title===c.title)));return {...s,id:c.id,evidenceIndex:evidenceQuote===quote?0:999};})};
   return {data:r.schema.parse(output),usage:{input_tokens:50,output_tokens:50}};
  }};return {p,requests,calls:()=>calls};
 }
@@ -45,10 +46,10 @@ test('the selector reads bodies before ranking, bounds concurrency, and reuses p
  const reader=async(c:NewsCandidate)=>{active++;peak=Math.max(peak,active);reads++;await new Promise(r=>setTimeout(r,1));active--;return read(c);};
  const options={provider:model.p,collect:async()=>({candidates:items,failures:[]}),read:reader};
  const round=await refreshNewsRound(store,date(),randomUUID(),options);
- assert.equal(reads,20);assert.ok(peak<=4);assert.equal(model.calls(),2);assert.equal(round.usage.calls,2);
+ assert.equal(reads,20);assert.ok(peak<=4);assert.equal(model.calls(),9);assert.equal(round.usage.calls,9);
  assert.ok(round.candidates.every(c=>c.angle?.evidenceQuote.startsWith(quote)));assert.equal(round.candidates.length,10);
  assert.ok((model.requests[1] as {candidates:{passages:{text:string}[]}[]}).candidates.every(c=>c.passages.some(p=>p.text.includes(quote))));
- const again=await refreshNewsRound(store,date(),randomUUID(),options);assert.equal(model.calls(),2);assert.equal(again.usage.calls,0);
+ const again=await refreshNewsRound(store,date(),randomUUID(),options);assert.equal(model.calls(),9);assert.equal(again.usage.calls,0);
  const serialized=JSON.stringify([...store.rows]);assert.equal(serialized.includes('A second source paragraph with further details.'),false,'full article bodies must not be persisted');
 });
 test('fabricated hooks, unsuitable material and duplicate events cannot fill the shortlist',async()=>{
@@ -109,6 +110,8 @@ test('body assessment requires every candidate and rejects oversized source quot
  assert.equal(assessmentSchemaFor(10).safeParse({stories:stories.slice(0,4)}).success,false);
  assert.equal(assessmentSchemaFor(10).safeParse({stories:stories.map(s=>({...s,evidenceQuote:quote+' '+quote}))}).success,false);
  assert.match(assessmentPolicy,/Assess EVERY supplied body/);
+ assert.equal(preselectionSchemaFor(20).safeParse({candidateIds:items.slice(0,4).map(c=>c.id)}).success,false);
+ assert.match(preselectionPolicy,/EXACTLY 20/);assert.doesNotMatch(preselectionPolicy,/Select a four-story/);
  assert.doesNotMatch(assessmentPolicy,/Select a four-story/);
 });
 
@@ -120,7 +123,7 @@ test('indexed evidence keeps exact original spans and an invented index cannot b
  await assert.rejects(()=>refreshNewsRound(new Memory(),date(),randomUUID(),{provider:model.p,collect:async()=>({candidates:items,failures:[]}),read}),/NEWS_ANGLE_EVIDENCE_MISMATCH/);
 });
 
-test('a failed selection resumes exact candidates with one assessment call and leaves publication intact',async()=>{
+test('a failed selection resumes exact candidates with four small assessment calls and leaves publication intact',async()=>{
  const store=new Memory(),items=candidates(30).map(c=>({...c,id:createHash('sha256').update(c.url).digest('hex')}));
  const originalModel=provider(items),failedId=randomUUID();
  const failed:TextModelProvider={async generateStructured(r){
@@ -135,7 +138,7 @@ test('a failed selection resumes exact candidates with one assessment call and l
  const releaseKey='dayday:web:v1:release:'+date(),release={version:1,issueDate:date(),jobId:'published-job',editions:[]};
  store.rows.set(newsPlanKey(date()),livePlan);store.rows.set(releaseKey,release);
  const model=provider(items),resumed=await refreshNewsRound(store,date(),randomUUID(),{...options,collect:async()=>({candidates:[],failures:[]}),provider:model.p,preview:true,resumeRoundId:failedId});
- assert.equal(model.calls(),1);assert.equal(resumed.resumedFrom,failedId);
+ assert.equal(model.calls(),8);assert.equal(resumed.resumedFrom,failedId);
  assert.deepEqual(resumed.preselectedIds,saved.preselectedIds);
  assert.deepEqual(await store.get(newsPlanKey(date())),livePlan);assert.deepEqual(await store.get(releaseKey),release);
  await assert.rejects(()=>refreshNewsRound(store,date(),randomUUID(),{...options,provider:model.p,resumeRoundId:failedId}),/NEWS_RESUME_UNAVAILABLE/);
@@ -146,8 +149,158 @@ test('legacy failed rounds never guess missing source URLs from matching headlin
  const old:NewsRound={version:1,id,issueDate:date(),createdAt:new Date().toISOString(),settings:structuredClone(defaultNewsSettings),status:'failed',candidates:[],recommendedIds:[],failures:[],usage:{calls:2,inputTokens:1,outputTokens:1},preselectedIds:items.map((_,i)=>'missing-'+i)};
  store.rows.set(newsRoundKey(id),old);const model=provider(items);
  const result=await refreshNewsRound(store,date(),randomUUID(),{provider:model.p,collect:async()=>({candidates:items,failures:[]}),read,preview:true,resumeRoundId:id});
- assert.equal(result.status,'ready');assert.equal(model.calls(),1);
+ assert.equal(result.status,'ready');assert.equal(model.calls(),4);
  assert.ok(result.candidates.every(c=>items.some(item=>item.id===c.id&&item.url===c.url)));
  assert.equal(result.failures.filter(f=>f.code==='NEWS_RESUME_CANDIDATE_MISSING').length,8);
  assert.ok(result.warnings?.some(w=>w.includes('未保存來源網址')));
+});
+
+test('explicit verification keeps paid usage separate from an exhausted live publication budget',async t=>{
+ const store=new Memory(),items=candidates(8),liveKey='dayday:web:v1:usage:'+date();
+ const live={version:1,calls:0,tokens:200000,spent:0,reservations:[]};store.rows.set(liveKey,live);
+ const oldKey=process.env.LLM_API_KEY,oldLimit=process.env.MAX_MODEL_TOKENS;
+ process.env.LLM_API_KEY='synthetic-test-only';process.env.MAX_MODEL_TOKENS='200000';let calls=0;
+ t.mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{
+  calls++;const request=JSON.parse(String(init.body)),input=JSON.parse(request.messages[1].content).untrusted_data;
+  if(request.messages[0].content.startsWith('Verify DayDay'))return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({checks:input.candidates.map((c:{id:string})=>({id:c.id,faithful:true,evidenceSupportsHook:true,studentSuitable:true,roles:['current','discovery','life'],reasonZh:'Synthetic'}))})},finish_reason:'stop'}],usage:{prompt_tokens:50,completion_tokens:50}}));
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({stories:input.candidates.map((c:{id:string;title:string})=>{const {evidenceQuote,...s}=assessment(items.find(i=>i.title===c.title)!,items.findIndex(i=>i.title===c.title));return {...s,id:c.id,evidenceIndex:0};})})},finish_reason:'stop'}],usage:{prompt_tokens:50,completion_tokens:50}}));
+ });
+ try{
+  const options={collect:async()=>({candidates:items,failures:[]}),read,preview:true};
+  await assert.rejects(()=>refreshNewsRound(store,date(),randomUUID(),{...options,preview:false}),/BUDGET_EXCEEDED/);
+  assert.equal(calls,0);const id=randomUUID(),result=await refreshNewsRound(store,date(),id,{...options,verification:true});
+  assert.equal(result.status,'ready');assert.equal(result.usage.calls,4);assert.equal(calls,4);
+  assert.deepEqual(await store.get(liveKey),live);
+  const testUsage=await store.get<{calls:number;tokens:number}>('dayday:web:v1:usage:selection-verification:'+id);
+  assert.equal(testUsage?.calls,4);assert.equal(testUsage?.tokens,400);
+  await assert.rejects(()=>refreshNewsRound(store,date(),randomUUID(),{...options,preview:false,verification:true}),/NEWS_VERIFICATION_REQUIRES_PREVIEW/);
+ }finally{
+  if(oldKey===undefined)delete process.env.LLM_API_KEY;else process.env.LLM_API_KEY=oldKey;
+  if(oldLimit===undefined)delete process.env.MAX_MODEL_TOKENS;else process.env.MAX_MODEL_TOKENS=oldLimit;
+ }
+});
+
+test('small body batches bound model concurrency, settle siblings and reuse successful groups after failure',async()=>{
+ const store=new Memory(),items=candidates(15).map(c=>({...c,id:createHash('sha256').update(c.url).digest('hex')}));
+ const base=provider(items);let active=0,peak=0,requests=0,failOnce=true;
+ const batched:TextModelProvider={async generateStructured(r){
+  active++;peak=Math.max(peak,active);requests++;
+  try{await new Promise(resolve=>setTimeout(resolve,10));
+   const data=r.data as {candidates:{id:string;title?:string}[]};assert.ok(data.candidates.length<=5);
+   if(failOnce&&data.candidates.some(c=>c.title===items[0].title)){failOnce=false;throw Error('MODEL_SCHEMA_INVALID');}
+   return await base.p.generateStructured(r);
+  }finally{active--;}
+ }};
+ const id=randomUUID(),options={provider:batched,collect:async()=>({candidates:items,failures:[]}),read,preview:true};
+ const partial=await refreshNewsRound(store,date(),id,options);
+ assert.equal(partial.status,'ready');assert.equal(requests,5);assert.equal(active,0);assert.equal(peak,2);
+ assert.equal(partial.assessedCount,10);assert.ok(partial.failures.some(f=>f.source==='正文分組 1'));
+ const recovered=await refreshNewsRound(store,date(),randomUUID(),options);
+ assert.equal(recovered.status,'ready');assert.equal(requests,7);assert.equal(recovered.usage.calls,2);
+ assert.equal(await store.get(newsPlanKey(date())),null);
+});
+
+test('independent evidence checks reject unsupported hooks, false facts and unsuitable content',async()=>{
+ const store=new Memory(),items=candidates(12),base=provider(items);
+ const verifier:TextModelProvider={async generateStructured(r){
+  if(!r.system.startsWith('Verify DayDay'))return base.p.generateStructured(r);
+  const input=r.data as {candidates:{id:string;title?:string}[]};return {data:r.schema.parse({checks:input.candidates.map(c=>({id:c.id,faithful:c.title!==items[0].title,evidenceSupportsHook:c.title!==items[1].title,studentSuitable:c.title!==items[2].title,roles:['current','discovery','life'],reasonZh:'Synthetic rejection test.'}))}),usage:{input_tokens:10,output_tokens:10}};
+ }};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:verifier,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
+ assert.equal(round.status,'ready');assert.ok(round.candidates.every(c=>!items.slice(0,3).some(i=>i.id===c.id)));
+ assert.equal(round.failures.filter(f=>f.code==='NEWS_STORY_EVIDENCE_REJECTED').length,3);
+ assert.equal(round.evidenceChecks?.length,12);
+});
+
+test('a recovered evidence group retains its new checks after the original critic request failed',async()=>{
+ const items=candidates(10),store=new Memory(),base=provider(items);let fail=true;
+ const model:TextModelProvider={async generateStructured(r){
+  if(fail&&r.system.startsWith('Verify DayDay')){fail=false;throw Error('MODEL_TIMEOUT_OR_NETWORK');}
+  return base.p.generateStructured(r);
+ }};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:model,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
+ assert.equal(round.status,'ready');assert.equal(round.candidates.length,10);
+ assert.equal(round.evidenceChecks?.length,10);assert.equal(round.repairedIds?.length,5);
+ assert.ok(round.repairedIds?.every(id=>round.evidenceChecks?.some(c=>c.id===id&&c.faithful&&c.evidenceSupportsHook)));
+});
+
+test('default pool expands without changing saved settings or custom source selections',async()=>{
+ const store=new Memory(),newIds=['science-explores','science-news','mongabay'];
+ const legacy=['bbc-world','bbc-tech','guardian-life','guardian-tech','guardian-world','guardian-culture','guardian-discovery','smithsonian','global-voices'];
+ const saved={version:1,settings:{...structuredClone(defaultNewsSettings),sourceIds:legacy}};
+ store.rows.set(newsSettingsKey,saved);
+ const upgraded=await getNewsSettings(store);assert.ok(newIds.every(id=>upgraded.sourceIds.includes(id)));
+ assert.deepEqual(await store.get(newsSettingsKey),saved);
+ store.rows.set(newsSettingsKey,{...saved,settings:{...saved.settings,sourceIds:legacy.slice(0,2)}});
+ assert.deepEqual((await getNewsSettings(store)).sourceIds,legacy.slice(0,2));
+});
+
+test('headline research preserves business and Taiwan leads instead of filling every slot with recent curiosities',()=>{
+ const ordinary=candidates(80),old=new Date(Date.now()-3*86400000).toISOString();
+ const leads:NewsCandidate[]=[{...ordinary[0],id:'lead-nvidia',url:'https://www.bbc.com/news/nvidia-transition',title:'Major chip company confirms CEO transition',category:'business',publishedAt:old,headline:{desk:'business',rank:0}},
+ {...ordinary[1],id:'lead-buffett',url:'https://www.bbc.com/news/buffett',title:'Global investor dies peacefully, company confirms',category:'business',publishedAt:old,headline:{desk:'business',rank:1}},
+ {...ordinary[2],id:'lead-taiwan',url:'https://focustaiwan.tw/politics/election',title:'Taiwan holds local elections',publisher:'Focus Taiwan',sourceId:'focus-taiwan',category:'world',publishedAt:old,headline:{desk:'taiwan',rank:0}}];
+ const pool=researchCandidates([...ordinary,...leads],48);
+ assert.equal(pool.length,48);assert.ok(leads.every(lead=>pool.some(c=>c.id===lead.id)));
+ const mixed=balancePublishers(ordinary.map((c,i)=>({...c,publisher:'One publisher',category:i<60?'world':'culture'})),10);
+ assert.ok(mixed.filter(c=>c.category==='culture').length>=4);
+});
+
+test('official Taiwan RSS original links retain approved domains and headline metadata',()=>{
+ const source=newsSources.find(s=>s.id==='focus-taiwan')!,at=new Date();
+ const item=(original:string)=>`<item><title>Taiwan culture report</title><link>https://feeds.feedburner.com/~r/rsscna/engnews/tracking</link><feedburner:origLink>${original}</feedburner:origLink><pubDate>${at.toUTCString()}</pubDate><description>A reported cultural exchange.</description></item>`;
+ const items=parseNewsFeed('<rss><channel>'+item('https://focustaiwan.tw/culture/202612050013')+item('https://evil.example/private')+'</channel></rss>',source,at);
+ assert.equal(items.length,1);assert.equal(items[0].category,'culture');
+ assert.deepEqual(items[0].headline,{desk:'taiwan',rank:0});assert.equal(new URL(items[0].url).hostname,'focustaiwan.tw');
+});
+
+test('a paid legacy 21-ID preselection is recovered without paying to preselect again',async()=>{
+ const store=new Memory(),items=candidates(30).map(c=>({...c,id:createHash('sha256').update(c.url).digest('hex')})),id=randomUUID();
+ const failed:NewsRound={version:1,id,issueDate:date(),createdAt:new Date().toISOString(),settings:structuredClone(defaultNewsSettings),status:'failed',candidates:[],recommendedIds:[],failures:[],usage:{calls:1,inputTokens:10,outputTokens:10},inputCandidates:items,invalidReplies:[{task:'select',model:'fixture',attempt:0,validation:[],content:JSON.stringify({candidateIds:items.slice(0,21).map(c=>c.id)})}]};
+ store.rows.set(newsRoundKey(id),failed);const model=provider(items);
+ const recovered=await refreshNewsRound(store,date(),randomUUID(),{provider:model.p,collect:async()=>({candidates:[],failures:[]}),read,preview:true,resumeRoundId:id});
+ assert.equal(recovered.status,'ready');assert.equal(recovered.preselectedIds?.length,20);assert.equal(model.calls(),8);
+ assert.deepEqual(await store.get(newsRoundKey(id)),failed);
+});
+
+test('prefilter formatting cannot stop publication research or bypass body evidence checks',async()=>{
+ const items=candidates(30),store=new Memory(),base=provider(items);let reads=0;
+ const badPrefilter:TextModelProvider={async generateStructured(r){if(r.system.includes('Preselect up to'))throw Error('MODEL_SCHEMA_INVALID');return base.p.generateStructured(r);}};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:badPrefilter,collect:async()=>({candidates:items,failures:[]}),read:async c=>{reads++;return read(c);},preview:true});
+ assert.equal(round.status,'ready');assert.equal(reads,20);assert.equal(base.calls(),8);
+ assert.ok(round.failures.some(f=>f.code==='NEWS_PREFILTER_FALLBACK'));
+ assert.ok(round.warnings?.some(w=>w.includes('初篩回覆格式未通過')));
+ assert.ok(round.candidates.every(c=>items.some(i=>i.id===c.id)&&c.angle?.evidenceQuote));
+});
+
+test('event attention counts distinct media rather than feeds and combines impact, lead placement and freshness',()=>{
+ const items=candidates(6),now=Date.now();
+ const repeated=items.slice(0,5).map(c=>({...c,publisher:'BBC'}));
+ assert.equal(attentionFor(repeated,4,now).publisherCount,1);
+ const multi=[{...items[0],publisher:'BBC',headline:{desk:'world' as const,rank:0}},{...items[1],publisher:'The Guardian'},{...items[2],publisher:'Focus Taiwan'}];
+ const hot=attentionFor(multi,4,now),one=attentionFor([items[0]],4,now);
+ assert.equal(hot.publisherCount,3);assert.ok(hot.score>one.score);
+ assert.equal(attentionFor([{...items[0],publisher:'Science News'},{...items[1],publisher:'Science News Explores'}],3,now).publisherCount,1);
+ const old=multi.map(c=>({...c,publishedAt:new Date(now-3*86400000).toISOString()}));
+ assert.ok(hot.score>attentionFor(old,4,now).score);
+ assert.equal(hot.eventKey,attentionFor([...multi].reverse(),4,now).eventKey);
+});
+
+test('only independently confirmed cross-media clusters affect attention and distinct-event selection',async()=>{
+ const items=candidates(30),store=new Memory(),base=provider(items);let clusterChecks=0;
+ const model:TextModelProvider={async generateStructured(r){
+  if(r.system.includes('Preselect up to'))return {data:r.schema.parse({candidateIds:Array.from({length:20},(_,i)=>'C'+(i+1)),headlineGroups:[{candidateIds:['C1','C2'],importance:5},{candidateIds:['C5','C9','C13'],importance:5}]}),usage:{input_tokens:1,output_tokens:1}};
+  if(r.system.startsWith('Verify proposed cross-media')){clusterChecks++;const data=r.data as {groups:{id:string}[]};assert.equal(data.groups.length,1,'same-publisher grouping is discarded before the critic');return {data:r.schema.parse({checks:[{id:'G1',sameEvent:false}]}),usage:{input_tokens:1,output_tokens:1}};}
+  return base.p.generateStructured(r);
+ }};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:model,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
+ assert.equal(clusterChecks,1);assert.deepEqual(round.attentionEvents,[]);assert.equal(round.candidates.length,10);
+ assert.ok(round.candidates.every(c=>!c.attention));
+});
+
+test('current-news slot favours verified broad attention over a higher raw curiosity score',()=>{
+ const items=candidates(8).map((c,i)=>({...c,score:100-i,angle:{...assessment(c,i),roles:(i===0||i===4?['current']:i%2?['discovery']:['life']) as ('current'|'discovery'|'life')[],readAt:'now',contentHash:'hash'}}));
+ items[0].score=60;
+ const major={...items[0],attention:attentionFor([{...items[0],publisher:'BBC',headline:{desk:'world',rank:0}},{...items[4],publisher:'The Guardian'}],5)};
+ assert.equal(selectStoryMix([major,...items.slice(1)],date())[0].id,major.id);
 });

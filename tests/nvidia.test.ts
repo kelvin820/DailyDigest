@@ -57,3 +57,25 @@ test('selector preserves the invalid paid reply and finish reason without a hidd
  assert.equal(calls,1);assert.equal(budget.calls,1);assert.equal(replies[0].content,content);
  assert.equal(replies[0].finishReason,'stop');assert.deepEqual(replies[0].validation,{code:'invalid_json'});
 });
+
+test('selector may wrap a complete valid array, while missing or misspelled fields still fail',async t=>{
+ let content='[{"id":"original","summaryZh":"原文支持的摘要"}]';
+ t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}],usage:{prompt_tokens:20,completion_tokens:15}})));
+ const request={task:'select' as const,system:'Synthetic envelope test',data:{},schema:z.object({stories:z.array(z.object({id:z.literal('original'),summaryZh:z.string()}).strict()).length(1)}).strict(),model:DEFAULT_NEMOTRON_MODEL,timeoutMs:1000,maxOutputTokens:100};
+ const budget=new Budget({maxCalls:2,inputRate:undefined,outputRate:undefined});
+ const provider=new NvidiaProvider('fixture-not-key',budget,undefined,{maxFormatRepairs:0});
+ const result=await provider.generateStructured(request);
+ assert.deepEqual(result.data,{stories:[{id:'original',summaryZh:'原文支持的摘要'}]});
+ assert.equal(result.formatTransformations?.[0].operation,'wrap_array');
+ content='[{"id":"original","summaryZz":"不可偷偷改欄位"}]';
+ await assert.rejects(()=>provider.generateStructured(request),/MODEL_SCHEMA_INVALID/);
+});
+
+test('selection can request the provider native strict JSON schema without changing writer defaults',async t=>{
+ let payload:Record<string,unknown>={};
+ t.mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{payload=JSON.parse(String(init.body));return new Response(JSON.stringify({choices:[{message:{content:'{"ok":true}'},finish_reason:'stop'}],usage:{prompt_tokens:10,completion_tokens:5}}));});
+ const schema=z.object({ok:z.boolean()}).strict(),provider=new NvidiaProvider('fixture-not-key',new Budget({maxCalls:1,inputRate:undefined,outputRate:undefined}),undefined,{responseFormat:'json_schema',maxFormatRepairs:0});
+ assert.deepEqual((await provider.generateStructured({task:'select',system:'Synthetic native format test',data:{},schema,model:DEFAULT_NEMOTRON_MODEL,timeoutMs:1000,maxOutputTokens:100})).data,{ok:true});
+ const format=payload.response_format as {type:string;json_schema:{strict:boolean;schema:unknown}};
+ assert.equal(format.type,'json_schema');assert.equal(format.json_schema.strict,true);assert.deepEqual(format.json_schema.schema,z.toJSONSchema(schema));
+});

@@ -5,7 +5,7 @@ import {taipeiDate} from '../../../../lib/content/metrics';
 import {requireEditor,editorOrigin,validSetupAuthorization} from '../../../../lib/editorial/web-auth';
 import {documentStore,changeDocument,WEB_PREFIX} from '../../../../lib/editorial/web-store';
 import {webError,requestBody} from '../../../../lib/editorial/web-api';
-import {newsSources,newsTopics,newsSettingsSchema,getNewsSettings,saveNewsSettings,newsPlanKey,newsRoundKey,emptyNewsPlan,type NewsPlan,type NewsRound} from '../../../../lib/editorial/news-config';
+import {newsSources,newsTopics,newsSettingsSchema,getNewsSettings,saveNewsSettings,newsPlanKey,newsRoundKey,emptyNewsPlan,newsRoundView,type NewsPlan,type NewsRound} from '../../../../lib/editorial/news-config';
 import {refreshNewsRound,selectNews,replaceNewsStory} from '../../../../lib/editorial/news';
 import {createWebJob,jobKey,releaseKey} from '../../../../lib/editorial/web-jobs';
 import type {WebJob,WebRelease} from '../../../../lib/editorial/web-types';
@@ -27,12 +27,12 @@ async function state(date:string){
  const store=documentStore(),[settings,plan]=await Promise.all([getNewsSettings(store),store.get<NewsPlan>(newsPlanKey(date))]);
  const [round,job,release]=await Promise.all([plan?.roundId?store.get<NewsRound>(newsRoundKey(plan.roundId)):null,plan?.jobId?store.get<WebJob>(jobKey(plan.jobId),['id','status','error','facts','editions','imageStates','pdfs','events']):null,store.get<WebRelease>(releaseKey(date),['jobId'])]);const published=!!release;
  const progress=job?{id:job.id,status:job.status,error:job.error,facts:job.facts.length,articles:job.editions.reduce((n,e)=>n+e.articles.length,0),imagesDone:Object.values(job.imageStates??{}).filter(v=>v==='done').length,imagesFailed:Object.values(job.imageStates??{}).filter(v=>v==='failed').length,pdfs:job.pdfs.length,lastEvent:published?'已發布，讀者可下載正式 PDF。':job.events.at(-1)?.message}:null;
- return {settings,plan,round,published,progress,sources:newsSources.map(({id,name,categories})=>({id,name,categories})),topics:newsTopics};
+ return {settings,plan,round:newsRoundView(round),published,progress,sources:newsSources.map(({id,name,categories})=>({id,name,categories})),topics:newsTopics};
 }
 export async function GET(req:Request){try{
  await requireEditor();const query=new URL(req.url).searchParams,date=z.iso.date().parse(query.get('date')||taipeiDate());
  if(query.get('diagnostics')==='1'){
-  const rounds=await documentStore().list<NewsRound>(WEB_PREFIX+'news:round:',['id','issueDate','createdAt','status','error','stage','usage','failures','selectionCheckpoint','invalidReplies','preselectedIds','readCandidates','resumedFrom']);
+  const rounds=await documentStore().list<NewsRound>(WEB_PREFIX+'news:round:',['id','purpose','issueDate','createdAt','status','error','stage','usage','failures','selectionCheckpoint','selectionCheckpoints','invalidReplies','preselectedIds','readCandidates','resumedFrom']);
   return json({rounds:rounds.filter(r=>r.issueDate===date).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,4)});
  }
  return json(await state(date));
@@ -42,8 +42,8 @@ export async function POST(req:Request){try{
  const input=schema.parse(await requestBody(req)),store=documentStore();
  if(input.action==='inspect')return json(await state(input.issueDate));
  if(input.action==='settings')return json({settings:await saveNewsSettings(store,input.settings)});
- if(input.action==='refresh')return json({round:await refreshNewsRound(store,input.issueDate,input.id)});
- if(input.action==='preview')return json({round:await refreshNewsRound(store,input.issueDate,input.id,{preview:true})});
+ if(input.action==='refresh')return json({round:newsRoundView(await refreshNewsRound(store,input.issueDate,input.id))});
+ if(input.action==='preview')return json({round:newsRoundView(await refreshNewsRound(store,input.issueDate,input.id,{preview:true}))});
  if(input.action==='select')return json({plan:await selectNews(store,input.issueDate,input.roundId,input.ids,input.by)});
  if(input.action==='replace')return json({plan:await replaceNewsStory(store,input.issueDate,input.roundId,input.id,input.reason)});
  if(input.action==='schedule')return json({runId:await startDaily(store,input.issueDate)});

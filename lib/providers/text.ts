@@ -8,10 +8,11 @@ export class ModelRateLimitError extends Error{constructor(public retryAfterMs:n
 export type Task = 'select' | 'facts' | 'write' | 'review' | 'revise';
 export type GenerationRequest<T> = { task: Task; system: string; data: unknown;
   schema: z.ZodType<T>; model: string; timeoutMs: number; maxOutputTokens: number };
+export type FormatTransformation={field:string;operation:string;originalValue:unknown};
 export interface TextModelProvider {
   readonly cacheIdentity?: string;
   generateStructured<T>(input: GenerationRequest<T>): Promise<{ data: T;
-    usage: { input_tokens: number; output_tokens: number }; providerRequestId?: string }>;
+    usage: { input_tokens: number; output_tokens: number }; providerRequestId?: string;formatTransformations?:FormatTransformation[] }>;
 }
 export class FixtureProvider implements TextModelProvider {
   readonly cacheIdentity = 'fixture-not-live';
@@ -22,7 +23,7 @@ export class FixtureProvider implements TextModelProvider {
   }
 }
 export type InvalidStructuredReply = {task:Task;model:string;attempt:number;content:string;validation:unknown;finishReason?:string};
-type ProviderOptions = { joinWriterSentenceItems?:boolean; responseFormat?: 'json_object' | 'prompt'; disableThinking?: boolean;
+type ProviderOptions = { joinWriterSentenceItems?:boolean;wrapSelectionArray?:boolean; responseFormat?: 'json_object' | 'json_schema' | 'prompt'; disableThinking?: boolean;
   reasoningEffort?:'low'; maxFormatRepairs?:number;
   onInvalidReply?:(reply:InvalidStructuredReply)=>Promise<void> };
 export class CompatibleProvider implements TextModelProvider {
@@ -53,6 +54,7 @@ export class CompatibleProvider implements TextModelProvider {
             messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
             stream: false, temperature: 0,
             ...(this.options.responseFormat === 'json_object' ? { response_format: { type: 'json_object' } } : {}),
+            ...(this.options.responseFormat === 'json_schema' ? {response_format:{type:'json_schema',json_schema:{name:'dayday_'+input.task,strict:true,schema:JSON.parse(schemaText)}}}:{}),
             ...(this.options.disableThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
             // Ultra's hosted API explicitly documents `none`; retain the older
             // chat-template switch for models with a different API contract.
@@ -86,6 +88,14 @@ export class CompatibleProvider implements TextModelProvider {
         if (raw.choices?.[0]?.finish_reason === 'length') throw Error('TRUNCATED_JSON');
         let parsed=JSON.parse(raw.choices[0].message.content);
         const formatTransformations=[];
+        if(this.options.wrapSelectionArray&&input.task==='select'&&Array.isArray(parsed)){
+          // Correct a container-only deviation only when the complete original
+          // array passes the requested schema. Never fix missing fields or facts.
+          for(const field of ['stories','candidateIds','checks'])if(input.schema.safeParse({[field]:parsed}).success){
+            formatTransformations.push({field,operation:'wrap_array',originalValue:parsed});
+            parsed={[field]:parsed};break;
+          }
+        }
         if(this.options.joinWriterSentenceItems&&['write','revise'].includes(input.task)&&Array.isArray(parsed?.body_paragraphs)&&parsed.body_paragraphs.length>2&&parsed.body_paragraphs.length<=20&&parsed.body_paragraphs.every((p:unknown)=>typeof p==='string'&&p.length>0&&p.length<=4000)){
           const original=parsed.body_paragraphs;
           parsed={...parsed,body_paragraphs:[original.join(' ')]};
@@ -110,7 +120,7 @@ export class CompatibleProvider implements TextModelProvider {
 export const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 export const DEFAULT_NEMOTRON_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
 export class NvidiaProvider extends CompatibleProvider {
-  constructor(key: string, budget: BudgetPort, onInvalidReply?:ProviderOptions['onInvalidReply'], options:Pick<ProviderOptions,'maxFormatRepairs'>={}) {
-    super(NVIDIA_BASE_URL, key, budget, { responseFormat: 'prompt', disableThinking: true,joinWriterSentenceItems:true,onInvalidReply,...options });
+  constructor(key: string, budget: BudgetPort, onInvalidReply?:ProviderOptions['onInvalidReply'], options:Pick<ProviderOptions,'maxFormatRepairs'|'responseFormat'>={}) {
+    super(NVIDIA_BASE_URL, key, budget, { responseFormat: 'prompt', disableThinking: true,joinWriterSentenceItems:true,wrapSelectionArray:true,onInvalidReply,...options });
   }
 }
