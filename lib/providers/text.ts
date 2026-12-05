@@ -21,7 +21,7 @@ export class FixtureProvider implements TextModelProvider {
       providerRequestId: 'fixture-not-live' };
   }
 }
-export type InvalidStructuredReply = {task:Task;model:string;attempt:number;content:string;validation:unknown};
+export type InvalidStructuredReply = {task:Task;model:string;attempt:number;content:string;validation:unknown;finishReason?:string};
 type ProviderOptions = { joinWriterSentenceItems?:boolean; responseFormat?: 'json_object' | 'prompt'; disableThinking?: boolean;
   reasoningEffort?:'low'; maxFormatRepairs?:number;
   onInvalidReply?:(reply:InvalidStructuredReply)=>Promise<void> };
@@ -94,9 +94,9 @@ export class CompatibleProvider implements TextModelProvider {
         return { data: input.schema.parse(parsed),...(formatTransformations.length?{formatTransformations}:{}),
           usage: totals, providerRequestId: typeof raw.id === 'string' ? raw.id : undefined };
       } catch (error) {
-        formatFeedback=error instanceof z.ZodError?error.issues:{code:'invalid_json_or_truncated_response'};
+        formatFeedback=error instanceof z.ZodError?error.issues:{code:raw.choices?.[0]?.finish_reason==='length'?'truncated_response':'invalid_json'};
         if(this.options.onInvalidReply)await this.options.onInvalidReply({task:input.task,model:input.model,
-          attempt,content:typeof raw.choices?.[0]?.message?.content==='string'?
+          attempt,finishReason:typeof raw.choices?.[0]?.finish_reason==='string'?raw.choices[0].finish_reason:undefined,content:typeof raw.choices?.[0]?.message?.content==='string'?
             raw.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi,'').slice(0,50000):'',validation:formatFeedback});
         if (formatRepairs++ < (this.options.maxFormatRepairs??1) && attempt < 2) continue;
         throw Error('MODEL_SCHEMA_INVALID');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { NvidiaProvider, ModelRateLimitError,DEFAULT_NEMOTRON_MODEL, NVIDIA_BASE_URL } from '../lib/providers/text';
 import { Budget } from '../lib/pipeline/state.mjs';
+import type {InvalidStructuredReply} from '../lib/providers/text';
 
 test('NVIDIA contract uses bounded non-streaming JSON, disables thinking, accounts format repair', async t => {
   const requests: { url: string; payload: Record<string, unknown> }[] = [];
@@ -45,4 +46,14 @@ test('sentence-per-item NVIDIA output preserves every word and original array wh
  assert.deepEqual(result.data.body_paragraphs,[original.join(' ')]);
  assert.deepEqual(result.formatTransformations,[{field:'body_paragraphs',operation:'join_with_space',originalValue:original}]);
  assert.equal(budget.calls,1);
+});
+
+test('selector preserves the invalid paid reply and finish reason without a hidden format retry',async t=>{
+ const replies:InvalidStructuredReply[]=[],content='{"stories":[{"quote":""unescaped""}]}';
+ let calls=0;t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}],usage:{prompt_tokens:20,completion_tokens:15}}));});
+ const budget=new Budget({maxCalls:1,inputRate:undefined,outputRate:undefined});
+ const provider=new NvidiaProvider('fixture-not-key',budget,async reply=>{replies.push(reply);},{maxFormatRepairs:0});
+ await assert.rejects(()=>provider.generateStructured({task:'select',system:'Synthetic invalid output test',data:{},schema:z.object({stories:z.array(z.object({quote:z.string()}))}),model:DEFAULT_NEMOTRON_MODEL,timeoutMs:1000,maxOutputTokens:100}),/MODEL_SCHEMA_INVALID/);
+ assert.equal(calls,1);assert.equal(budget.calls,1);assert.equal(replies[0].content,content);
+ assert.equal(replies[0].finishReason,'stop');assert.deepEqual(replies[0].validation,{code:'invalid_json'});
 });

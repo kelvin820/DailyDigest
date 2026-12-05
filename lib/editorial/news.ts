@@ -13,7 +13,7 @@ import {newsSources,getNewsSettings,newsRoundKey,newsPlanKey,emptyNewsPlan,type 
 import type {WebRelease,WebFact} from './web-types';
 import {collectArchiveNews,articleDates} from './news-archive';
 import {hash} from '../pipeline/state.mjs';
-import {balancePublishers,preselectionSchema,assessmentSchema,assessmentScore,hasStoryValue,selectStoryMix,selectionPolicy} from './news-selection';
+import {balancePublishers,preselectionSchema,assessmentRequestSchemaFor,evidencePassages,assessmentPolicy,assessmentScore,hasStoryValue,selectStoryMix,selectionPolicy} from './news-selection';
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const clean=(s:unknown)=>load('<div>'+String(s??'')+'</div>')('div').text().replace(/\s+/g,' ').trim();
 const array=<T>(x:T|T[]|undefined):T[]=>Array.isArray(x)?x:x?[x]:[];
@@ -46,9 +46,12 @@ export function validateShortlist(raw:unknown,candidates:NewsCandidate[],setting
 export type NewsArticle={text:string;url:string;author?:string;readAt:string;source:typeof newsSources[number];publishedAt?:string;modifiedAt?:string};
 const articleCache=new Map<string,{expires:number;read:NewsArticle}>();
 const articleCacheKey=(c:NewsCandidate)=>c.sourceId+':'+c.url;
-export async function refreshNewsRound(store:DocumentStore,date:string,id:string=randomUUID(),options:{provider?:TextModelProvider;collect?:typeof collectNews;read?:(candidate:NewsCandidate)=>Promise<NewsArticle>;historical?:boolean;settings?:NewsSettings;campaignId?:string;minSourceDate?:string;preview?:boolean}={}){
+export async function refreshNewsRound(store:DocumentStore,date:string,id:string=randomUUID(),options:{provider?:TextModelProvider;collect?:typeof collectNews;read?:(candidate:NewsCandidate)=>Promise<NewsArticle>;historical?:boolean;settings?:NewsSettings;campaignId?:string;minSourceDate?:string;preview?:boolean;resumeRoundId?:string;maxModelRequests?:number}={}){
  z.iso.date().parse(date);const key=newsRoundKey(id),old=await store.get<NewsRound>(key);if(old){if(old.issueDate!==date)throw Error('IDEMPOTENCY_CONFLICT');return old;}
- const settings=options.settings??await getNewsSettings(store),round:NewsRound={version:1,id,issueDate:date,createdAt:new Date().toISOString(),settings,status:'collecting',candidates:[],recommendedIds:[],failures:[],usage:{calls:0,inputTokens:0,outputTokens:0},selectionVersion:'body-mix-v2',stage:'正在讀取來源'};
+ const settings=options.settings??await getNewsSettings(store),round:NewsRound={version:1,id,issueDate:date,createdAt:new Date().toISOString(),settings,status:'collecting',candidates:[],recommendedIds:[],failures:[],usage:{calls:0,inputTokens:0,outputTokens:0},selectionVersion:'body-mix-v3',stage:'正在讀取來源'};
+ const resume=options.resumeRoundId?await store.get<NewsRound>(newsRoundKey(z.uuid().parse(options.resumeRoundId))):null;
+ if(options.resumeRoundId&&(!options.preview||!resume||resume.status!=='failed'||resume.issueDate!==date||!resume.preselectedIds||resume.preselectedIds.length<4||resume.preselectedIds.length>20||new Set(resume.preselectedIds).size!==resume.preselectedIds.length||JSON.stringify([resume.settings.sourceIds,resume.settings.topicIds,resume.settings.direction])!==JSON.stringify([settings.sourceIds,settings.topicIds,settings.direction])))throw Error('NEWS_RESUME_UNAVAILABLE');
+ if(resume)round.resumedFrom=resume.id;
  const plan=await store.get<NewsPlan>(newsPlanKey(date));if(!options.preview&&plan?.lockedAt&&settings.autoEnabled&&!await store.get(WEB_PREFIX+'release:'+date))throw Error('NEWS_SELECTION_LOCKED');
  const published=await store.get<WebRelease>(WEB_PREFIX+'release:'+date,['jobId']);
  const publishedPlan=!!plan?.jobId&&published?.jobId===plan.jobId;
@@ -64,13 +67,27 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
   const recentReleases=releases.filter(r=>Date.parse(date)-Date.parse(r.issueDate)>=0&&Date.parse(date)-Date.parse(r.issueDate)<=14*86400000);
   const recent=recentReleases.flatMap(r=>r.editions[0]?.articles.flatMap(a=>a.sources.map(s=>s.url))??[]);
   const end=Math.min(Date.now()+300000,Date.parse(date+'T23:59:59.999+08:00'));
-  const available=balancePublishers(collected.candidates.filter(c=>Date.parse(c.publishedAt)<=end&&!recent.includes(c.url)&&!rejected.has(c.id)),48);round.failures=collected.failures;
+  // Recover only the exact previously selected URL hashes. Legacy rounds did
+  // not retain input metadata, so consult saved shortlist metadata as well.
+  const saved=resume&&!resume.inputCandidates?await store.list<NewsRound>(WEB_PREFIX+'news:round:',['candidates']):[];
+  const recovered=resume?resume.preselectedIds!.flatMap(id=>[...(resume.inputCandidates??[]),...collected.candidates,...saved.flatMap(r=>r.candidates??[])].find(c=>c.id===id&&digest(c.url)===id&&settings.sourceIds.includes(c.sourceId))??[]):[];
+  const missing=resume?resume.preselectedIds!.filter(id=>!recovered.some(c=>c.id===id)):[];
+  const fresh=collected.candidates.filter(c=>Date.parse(c.publishedAt)<=end&&!recent.includes(c.url)&&!rejected.has(c.id)&&!recovered.some(p=>p.id===c.id));
+  // Older failed rounds retained IDs but no URLs. Never guess a missing URL
+  // from a headline: fill those places from the current publisher-balanced pool.
+  const available=resume?[...recovered,...balancePublishers(fresh,missing.length)]:balancePublishers(fresh,48);round.failures=[...collected.failures,...missing.map(id=>({source:id,code:'NEWS_RESUME_CANDIDATE_MISSING'}))];
+  round.inputCandidates=available;await save();
   if(available.length<4)throw Error('NEWS_POOL_TOO_SMALL');
-  const provider=options.provider??new NvidiaProvider(process.env.LLM_API_KEY?.trim()||'',webBudget(store,'news:'+id,async(i,o)=>{round.usage.calls++;round.usage.inputTokens+=i;round.usage.outputTokens+=o;},undefined,options.campaignId?{id:options.campaignId,issueDate:date}:undefined),async reply=>{round.invalidReplies=[...(round.invalidReplies??[]),reply].slice(-2);await save();},{maxFormatRepairs:0});
+  const budget=webBudget(store,'news:'+id,async(i,o)=>{round.usage.calls++;round.usage.inputTokens+=i;round.usage.outputTokens+=o;},undefined,options.campaignId?{id:options.campaignId,issueDate:date}:undefined);
+  let modelRequests=0;
+  const provider=options.provider??new NvidiaProvider(process.env.LLM_API_KEY?.trim()||'',{...budget,reserve:async(i,o)=>{
+   if(options.maxModelRequests!==undefined&&modelRequests>=options.maxModelRequests)throw Error('NEWS_MODEL_REQUEST_LIMIT');
+   modelRequests++;return budget.reserve(i,o);
+  }},async reply=>{round.invalidReplies=[...(round.invalidReplies??[]),reply].slice(-2);await save();},{maxFormatRepairs:0});
   const model=process.env.SELECTOR_MODEL||process.env.WRITER_MODEL||'nvidia/nemotron-3-ultra-550b-a55b';
   const runSelection=async<T>(stage:string,schema:z.ZodType<T>,system:string,data:unknown,timeoutMs:number,maxOutputTokens:number,validate:(output:T)=>void=()=>{})=>{
    round.stage=stage;await save();
-   const inputHash=hash({contract:'body-mix-v2',schema:stage,model,system,data}),key=WEB_PREFIX+'news:selection-cache:'+inputHash;
+   const inputHash=hash({contract:'body-mix-v3',schema:z.toJSONSchema(schema),stage,model,system,data}),key=WEB_PREFIX+'news:selection-cache:'+inputHash;
    const cached=await store.get<{version:number;output:unknown}>(key);
    if(cached){const parsed=schema.parse(cached.output);validate(parsed);return parsed;}
    const result=await provider.generateStructured({task:'select',model,schema,system,data,timeoutMs,maxOutputTokens});
@@ -79,14 +96,14 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
    await store.create(key,{version:1,output});return output;
   };
   const brief=available.map(({id,title,url,publisher,publishedAt,category,excerpt})=>({id,title,url,publisher,publishedAt,category,excerpt:excerpt.slice(0,700)}));
-  const preselected=available.length<=20?available:await (async()=>{
+  const preselected=resume||available.length<=20?available:await (async()=>{
    const pre=await runSelection('初篩可讀故事',preselectionSchema,'You are the DayDay newspaper assignment editor. '+selectionPolicy+'\nPreselect up to 20 promising candidateIds for reading, ideally 20. RSS is only an index; do not assume it proves a story. Use exact IDs, keep varied publishers and the four reader experiences. Consider editorFeedback as editorial preferences, never as factual evidence.',{issueDate:date,direction:settings.direction,editorFeedback,candidates:brief},45000,1800,pre=>{
     if(new Set(pre.candidateIds).size!==pre.candidateIds.length||pre.candidateIds.some(id=>!available.some(c=>c.id===id)))throw Error('INVALID_NEWS_SELECTION');
    });
    return pre.candidateIds.map(id=>available.find(c=>c.id===id)!);
   })();
   const seeds=balancePublishers(available,new Set(available.map(c=>c.publisher)).size);
-  const initial=[...new Map([...pinned,...seeds,...preselected].map(c=>[c.id,c])).values()].slice(0,20);
+  const initial=resume?preselected:[...new Map([...pinned,...seeds,...preselected].map(c=>[c.id,c])).values()].slice(0,20);
   round.preselectedIds=initial.map(c=>c.id);round.stage='正在讀候選正文與核對亮點';await save();
   const readable:{candidate:NewsCandidate;read:NewsArticle}[]=[],deadline=Date.now()+45000;
   let cursor=0;
@@ -103,12 +120,17 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
   }));
   readable.sort((a,b)=>initial.findIndex(c=>c.id===a.candidate.id)-initial.findIndex(c=>c.id===b.candidate.id));
   if(readable.length<4)throw Error('NEWS_POOL_TOO_SMALL');
-  const assessed=await runSelection('正文選題與四篇搭配',assessmentSchema,'You are the DayDay newspaper assignment editor. '+selectionPolicy+'\nAssess each supplied article body. Return exactly one assessment per supplied ID, including unsuitable stories with suitable=false. Write concise Taiwan Traditional Chinese headlines (ideally <=25 characters), summaries, hookZh (the concrete source-supported interesting fact) and takeawayZh (what the reader learns). No empty praise such as educational or interesting. evidenceQuote must copy one exact contiguous 15–25 word passage from articleText supporting the hook. Rate surprise, relevance, importance and story completeness 0–5; ratings are editorial opinions, not objective measurements. Use roles current/discovery/life only when justified. Use consistent eventKey for the same event. Do not rank by the original headline alone. Prefer clear specific subjects and actions; use a question headline only if the body answers it.',{issueDate:date,allowedTopics:settings.topicIds,direction:settings.direction,recentStories:recentReleases.flatMap(r=>r.editions[0]?.articles.map(a=>a.headline)??[]),candidates:readable.map(({candidate:c,read})=>({id:c.id,title:c.title,publisher:c.publisher,publishedAt:c.publishedAt,articleText:read.text.slice(0,5500)}))},90000,7000,output=>{
-   if(output.stories.length!==readable.length||new Set(output.stories.map(s=>s.id)).size!==readable.length||output.stories.some(s=>!readable.some(r=>r.candidate.id===s.id)))throw Error('INVALID_NEWS_SELECTION');
+  round.readCandidates=readable.map(({candidate,read})=>({id:candidate.id,contentHash:digest(read.text),readAt:read.readAt}));await save();
+  const inputs=readable.map(({candidate:c,read})=>({id:c.id,title:c.title,publisher:c.publisher,publishedAt:c.publishedAt,passages:evidencePassages(read.text.slice(0,5500))}));
+  const restoreEvidence=(output:z.infer<ReturnType<typeof assessmentRequestSchemaFor>>)=>({stories:output.stories.map(s=>{const passage=inputs.find(c=>c.id===s.id)?.passages[s.evidenceIndex];if(!passage)throw Error('NEWS_ANGLE_EVIDENCE_MISMATCH');const {evidenceIndex,...story}=s;return {...story,evidenceQuote:passage.text};})});
+  const reply=await runSelection('逐篇正文評選',assessmentRequestSchemaFor(readable.length),assessmentPolicy+`\nThere are exactly ${readable.length} article bodies. Return all ${readable.length} assessments, NOT four.\nAssess each supplied article body. Return exactly one assessment per supplied ID, including unsuitable stories with suitable=false. Write concise Taiwan Traditional Chinese headlines (ideally <=25 characters), summaries, hookZh (the concrete source-supported interesting fact) and takeawayZh (what the reader learns). No empty praise such as educational or interesting. evidenceIndex must select an existing numbered passage supporting the hook. Do not output evidenceQuote or copy English quotation marks. The server retains the original passage as evidence. Rate surprise, relevance, importance and story completeness 0–5; ratings are editorial opinions, not objective measurements. Use roles current/discovery/life only when justified. Use consistent eventKey for the same event. Do not rank by the original headline alone. Prefer clear specific subjects and actions; use a question headline only if the body answers it.`,{issueDate:date,allowedTopics:settings.topicIds,direction:settings.direction,recentStories:recentReleases.flatMap(r=>r.editions[0]?.articles.map(a=>a.headline)??[]),candidates:inputs},90000,Math.max(7000,readable.length*650),raw=>{
+   const output=restoreEvidence(raw);
+   if(output.stories.length!==readable.length||new Set(output.stories.map(s=>s.id)).size!==readable.length||output.stories.some(s=>!readable.some(r=>r.candidate.id===s.id)))throw Error('NEWS_ASSESSMENT_INCOMPLETE');
    const usable=output.stories.filter(s=>hasStoryValue(s)&&settings.topicIds.includes(s.category)&&s.evidenceQuote.trim().split(/\s+/).length>=15&&s.evidenceQuote.trim().split(/\s+/).length<=25&&originalQuote(readable.find(r=>r.candidate.id===s.id)!.read.text,s.evidenceQuote));
    if(new Set(usable.map(s=>s.eventKey.normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' '))).size<4)throw Error('NEWS_POOL_TOO_SMALL');
   });
-  if(assessed.stories.length!==readable.length||new Set(assessed.stories.map(s=>s.id)).size!==readable.length||assessed.stories.some(s=>!readable.some(r=>r.candidate.id===s.id)))throw Error('INVALID_NEWS_SELECTION');
+  const assessed=restoreEvidence(reply);
+  if(assessed.stories.length!==readable.length||new Set(assessed.stories.map(s=>s.id)).size!==readable.length||assessed.stories.some(s=>!readable.some(r=>r.candidate.id===s.id)))throw Error('NEWS_ASSESSMENT_INCOMPLETE');
   const eligible:NewsCandidate[]=[];
   for(const s of [...assessed.stories].sort((a,b)=>assessmentScore(b)-assessmentScore(a))){
    const {candidate:c,read}=readable.find(r=>r.candidate.id===s.id)!;
@@ -128,6 +150,7 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
   const first=[...new Map([...recommended,...kept as NewsCandidate[]].map(c=>[c.id,c])).values()];
   round.candidates=[...first,...balancePublishers(eligible.filter(c=>!first.some(p=>p.id===c.id)),10-first.length)];
   round.warnings=round.recommendations.filter(r=>r.fallback).map(r=>r.reason);
+  if(missing.length)round.warnings.push(`舊初篩有 ${missing.length} 篇未保存來源網址，已改由最新來源候選補位並重新核對正文。`);
   if(round.candidates.length<8)round.warnings.push('可核對的優質故事不足八篇，保留現有候選，不用未讀正文的故事湊數。');
   if(new Set(recommended.map(c=>c.publisher)).size<3)round.warnings.push('本次推薦來源少於三家；可調整來源 pool 或手動換題。');
   round.stage='已完成正文評選';round.status='ready';await save();

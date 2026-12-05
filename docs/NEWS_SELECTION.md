@@ -1,4 +1,4 @@
-# 四篇故事選題（body-mix-v2）
+# 四篇故事選題（body-mix-v3）
 
 2026-12-05。這批只修改選題、編輯室候選卡與選題亮點傳遞，保留三程度、十二張 AI 插畫、六份 PDF、09:00 選題／12:00 發布及已核准 PDF 模板。
 
@@ -16,7 +16,7 @@
 - RSS 只作發現索引，依出版社輪流提供最多 48 篇給初篩。
 - 超過 20 篇時一次模型初篩；保留已手選的故事並納入不同出版社的代表候選，最多讀 20 篇。
 - 正文讀取四路並行、45 秒時限；保留原有網域、robots、大小及歷史日期檢查。
-- 一次批次模型評選全部可讀候選，提供具體亮點、讀後收穫、15–25 詞原文證據及驚喜／關聯／重要／完整度四項編輯評分。完整度至少 3，且驚喜／關聯／重要至少一項達 3，才有推薦價值；分數不是客觀測量。
+- 一次批次模型評選全部可讀候選，提供具體亮點、讀後收穫、原文證據段落編號及驚喜／關聯／重要／完整度四項編輯評分。伺服器先把正文切成保留原始字元的約 20 詞證據段，模型只選編號；伺服器還原 15–25 詞引文，避免模型抄寫／跳脫引號／計算字數出錯。JSON schema 必須恰好有每篇正文的一份評選；最後四篇由伺服器搭配，評選 prompt 不再混用「只選四篇」指令。完整度至少 3，且驚喜／關聯／重要至少一項達 3，才有推薦價值；分數不是客觀測量。
 - 原文證據必須能精確還原至來源；未讀、無證據、不適齡或重複事件不進 shortlist。通常 8–10 篇，只有 4–7 篇合格時如實顯示；少於四篇停止，保留原計畫。
 - 每輪最多兩個正常模型請求；這條選題契約不在供應商內部偷偷重試格式。原始失敗回覆及用量保留；每日工作既有的有界重試仍適用。
 - 已驗證結構化結果以契約、模型、方向及輸入雜湊快取，不能因換 round ID 而重付相同回覆。正文只在程序記憶體暫存十分鐘、最多 64 篇；資料庫只保存短證據與必要選題中繼資料，不長期鏡像全文。跨 worker 仍可能重讀來源，不保證共用記憶體快取。
@@ -35,7 +35,7 @@
 
 ```powershell
 pnpm test
-pnpm exec next build --webpack
+pnpm build
 $env:DD_CHROME='C:/Program Files/Google/Chrome/Application/chrome.exe'
 node scripts/qa-news-workflow.mjs --api-only
 ```
@@ -51,3 +51,15 @@ node scripts/qa-news-workflow.mjs --api-only
 使用者明確同意後，已用現有 Production 設定建立未指派正式網域的部署：`https://daily-digest-4ac5o5c22-ckm13.vercel.app`，程式為 `ff7fa0d`。已在該部署讀回狀態確認 editorConfigured、llmConfigured、storageConfigured、databaseConnected 均為 true，databaseError 為 null。沒有匯出或重新設定任何正式金鑰。
 
 正式網址仍維持原部署。自動審批拒絕 promote，理由是授權範圍只有不替換正式網址的待驗收部署；未繞過。後續先在上述新部署解鎖管理員，按「試看新版選題（不改今天）」完成一次真實模型測試，保留候選證據及原計畫未變的驗證，再處理正式切換。不得將設定正常誤報為已驗收真實模型選題。
+
+
+## 2026-12-05 真實選題故障與修正
+
+- 已登入的獨立部署實測 round `54c43b94-4dff-4244-b8f2-a1f2ac291552`：初篩／讀正文 10 篇，但模型只回 4 篇，部分引文超長，因此 `INVALID_NEWS_SELECTION`。兩次付費請求共 input 24,516／output 2,170 tokens。
+- 修正評選指令後，獨立 round `6eed2c9d-d934-4368-a33d-840bb80a40f8` 回覆全部候選，但英文引號未正確跳脫且物件漏欄位，`MODEL_SCHEMA_INVALID`。一次請求 input 12,242／output 2,754 tokens。原始回覆保存於 invalidReplies，不能靠補預設 suitable 或改寫引文直接放行。
+- 該次前後 news plan、job、release 合併 SHA-256 完全相同：`4fffd1905b34f4dedfc2a7f6b9c2203e730eebf077f9d4181368c4b459a7b8a4`。今日刊物在原排程下已發布，測試未重寫刊物。
+- v3 改用證據段落編號，按候選數提供回覆長度，保存輸入來源中繼資料與正文雜湊。僅 preview 可 resume，正常發行不能用它覆寫既有選題。舊 round 只存 ID 的來源若無法精確還原，以當下 pool 補位並留下明確紀錄；不按相似標題猜 URL。
+- 編輯室新增只讀選題診斷：階段、錯誤、模型用量、初篩／已讀數量、失敗原始回覆及結構化回覆。讀取診斷不呼叫模型、不生成 PDF。
+- `scripts/check-live-selection.ts` 僅由明確指定 buildCommand 執行，綁定專案與日期。inspect 只讀；resume-preview 綁定已知失敗 round、固定新 round ID、最多一次模型請求；fresh-preview 從即時 pool 完整測試，最多兩次請求。兩種預覽都驗證正式資料雜湊，追加付費測試須在本次使用者確認的次數內。一般 build 不執行，沒有增加公開診斷入口或匯出憑證。
+- `pnpm build` 的獨立部署 `https://daily-digest-20goml5xz-ckm13.vercel.app` 已 Ready，保留最新 main 的 reader-learning 功能。先前自訂 webpack 部署撞到 Hobby 12 functions 上限；正常 Turbopack 打包已成功，不需要升級方案。
+- v3 證據段落編號的真實模型測試仍待追加測試次數授權；不可將本機合成流程成功說成真實新聞選題已通過。

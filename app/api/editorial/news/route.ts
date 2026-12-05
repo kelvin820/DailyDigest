@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {json} from '../../../../lib/api';
 import {taipeiDate} from '../../../../lib/content/metrics';
 import {requireEditor,editorOrigin,validSetupAuthorization} from '../../../../lib/editorial/web-auth';
-import {documentStore,changeDocument} from '../../../../lib/editorial/web-store';
+import {documentStore,changeDocument,WEB_PREFIX} from '../../../../lib/editorial/web-store';
 import {webError,requestBody} from '../../../../lib/editorial/web-api';
 import {newsSources,newsTopics,newsSettingsSchema,getNewsSettings,saveNewsSettings,newsPlanKey,newsRoundKey,emptyNewsPlan,type NewsPlan,type NewsRound} from '../../../../lib/editorial/news-config';
 import {refreshNewsRound,selectNews,replaceNewsStory} from '../../../../lib/editorial/news';
@@ -29,7 +29,14 @@ async function state(date:string){
  const progress=job?{id:job.id,status:job.status,error:job.error,facts:job.facts.length,articles:job.editions.reduce((n,e)=>n+e.articles.length,0),imagesDone:Object.values(job.imageStates??{}).filter(v=>v==='done').length,imagesFailed:Object.values(job.imageStates??{}).filter(v=>v==='failed').length,pdfs:job.pdfs.length,lastEvent:published?'已發布，讀者可下載正式 PDF。':job.events.at(-1)?.message}:null;
  return {settings,plan,round,published,progress,sources:newsSources.map(({id,name,categories})=>({id,name,categories})),topics:newsTopics};
 }
-export async function GET(req:Request){try{await requireEditor();return json(await state(z.iso.date().parse(new URL(req.url).searchParams.get('date')||taipeiDate())));}catch(e){return webError(e);}}
+export async function GET(req:Request){try{
+ await requireEditor();const query=new URL(req.url).searchParams,date=z.iso.date().parse(query.get('date')||taipeiDate());
+ if(query.get('diagnostics')==='1'){
+  const rounds=await documentStore().list<NewsRound>(WEB_PREFIX+'news:round:',['id','issueDate','createdAt','status','error','stage','usage','failures','selectionCheckpoint','invalidReplies','preselectedIds','readCandidates','resumedFrom']);
+  return json({rounds:rounds.filter(r=>r.issueDate===date).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,4)});
+ }
+ return json(await state(date));
+}catch(e){return webError(e);}}
 export async function POST(req:Request){try{
  editorOrigin(req);if(!validSetupAuthorization(req.headers.get('authorization')))await requireEditor();
  const input=schema.parse(await requestBody(req)),store=documentStore();
