@@ -11,6 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 import sharp from 'sharp';
 import {PDFDocument} from 'pdf-lib';
+import {verifySharingPrint} from './qa-sharing-print.mjs';
 const base=JSON.parse(await readFile('content/publications/catalog.json','utf8')).packets.find(p=>p.id==='2026-11-19-r5');
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const rows=new Map(),files=new Map(),counts={select:0,facts:0,write:0,review:0,images:0,rateLimits:0,quiz:0},errors=[];let app,browser,logs='',pdfUploadRejectedOnce=false,finalPdfRejectedOnce=false;
@@ -136,6 +137,7 @@ try{
  const readerPage=await context.newPage();readerPage.setDefaultTimeout(30000);readerPage.on('pageerror',e=>errors.push(e.message));await readerPage.goto(origin+'/?edition=junior');await readerPage.locator('.reading-quiz').first().waitFor();assert.equal(await readerPage.locator('.reading-quiz').count(),4);await readerPage.close();
  for(const image of publicIssue.issue.articles.map(a=>a.image)){assert.equal((await fetch(origin+image.rendition.webPath)).status,200);}
  for(const file of release.pdfs){const r=await fetch(origin+'/api/issues/'+today+'/pdf?edition='+file.edition+'&mode='+file.mode);assert.equal(r.status,200);const bytes=Buffer.from(await r.arrayBuffer());assert.ok((await PDFDocument.load(bytes)).getPageCount()>=1);await writeFile('output/news-workflow/'+file.edition+'-'+file.mode+'.pdf',bytes);}
+ await verifySharingPrint({context,origin,issue:publicIssue.issue,release,rows,files,counts,today});
  const studyInput={action:'image-study',id,probeId:randomUUID(),storyId:job.facts[0].story_id,edition:'elementary',mode:'sheet',model:'black-forest-labs/flux.2-klein-4b'};
  const studyResponse=await context.request.post(origin+'/api/editorial/setup',{headers:{origin},data:studyInput});assert.equal(studyResponse.status(),200,await studyResponse.text());const study=await studyResponse.json();assert.equal(study.study.status,'generated');assert.equal(study.images.length,5);assert.equal(counts.images,14);
  for(const panel of study.images.filter(p=>p.key!=='original')){const response=await fetch(panel.url);assert.equal(response.status,200);const image=sharp(Buffer.from(await response.arrayBuffer())),meta=await image.metadata();assert.equal(meta.width,1024);assert.equal(meta.height,252);if(panel.key==='adult_study')assert.ok([...new Set(await image.removeAlpha().raw().toBuffer())].every(value=>value===0||value===255));}
