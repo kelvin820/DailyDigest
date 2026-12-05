@@ -33,3 +33,11 @@ test('weekly output freezes one snapshot and retries only missing PDFs without t
  assert.equal(JSON.stringify([...store.rows].filter(([key])=>key.includes('release:')).map(([,v])=>v)),before);
  store.rows.delete('dayday:web:v1:release:2026-11-29');assert.deepEqual((await prepareWeeklyVocabulary(store,'2026-11-29')).snapshot,job.snapshot);
 });
+test('overlapping weekly deliveries keep their PDF bytes bound to the correct receipt',async()=>{
+ const store=new Memory();for(const date of weekDates('2026-11-29'))store.rows.set('dayday:web:v1:release:'+date,{version:1,approvalMethod:'scheduled_auto',editions:issues.filter(i=>i.issueDate===date)});
+ await prepareWeeklyVocabulary(store,'2026-11-29');const files=new Map<string,Buffer>();let calls=0;
+ const deps={render:async()=>({bytes:Buffer.from('parallel PDF '+ ++calls),pages:6}),upload:async(path:string,bytes:Buffer)=>{files.set(path,bytes);}};
+ await Promise.all([renderWeeklyVocabularyEdition(store,'2026-11-29','elementary',deps),renderWeeklyVocabularyEdition(store,'2026-11-29','elementary',deps)]);
+ const result=(await store.get<WeeklyVocabularyJob>(weeklyVocabularyKey('2026-11-29')))!.files.elementary!;
+ assert.equal(files.size,2);assert.equal(createHash('sha256').update(files.get(result.path)!).digest('hex'),result.sha256);
+});

@@ -20,7 +20,7 @@ PNG 在使用者裝置以 Canvas 產生 1080×1080，不上傳、不使用模型
 
 `lib/reader/weekly-vocabulary.ts` 收集資料，`lib/editorial/weekly-vocabulary.ts` 首次保存不可變來源快照及雜湊，`lib/pdf/weekly-vocabulary.ts` 用既有 Chromium、字體與私有儲存系統產生三份省墨 A4 PDF。每頁有 DAILY DIGEST 頁首與品牌頁尾；每頁最多十二詞，長釋義自動減少列數，保持字級，不剪裁或縮成單頁。保存每個程度的檔案收據，失敗續做跳過已完成的程度。沒有新資料表、migration 或付費模型呼叫。
 
-詞表資料使用既有 `app_settings` 的 `dayday:web:v1:weekly-vocabulary:<Sunday>`，檔案在 `issue-files/weekly-vocabulary/<Sunday>/<fingerprint>/<edition>.pdf`。三份全部完成才列為 ready。公開索引僅選摘要欄位，讀者不必下載完整詞表正文；`/issues` 在背景載入最多八週，不阻塞日曆或日期清單。
+詞表資料使用既有 `app_settings` 的 `dayday:web:v1:weekly-vocabulary:<Sunday>`，檔案在 `issue-files/weekly-vocabulary/<Sunday>/<fingerprint>/<edition>-<fileHash>.pdf`，檔案依內容識別，避免重疊投遞覆蓋另一份收據的內容。三份全部完成才列為 ready。公開索引僅選摘要欄位，讀者不必下載完整詞表正文；`/issues` 在背景載入最多八週，不阻塞日曆或日期清單。
 
 `GET /api/weekly-vocabulary` 回傳 ready 摘要；`GET /api/weekly-vocabulary/<Sunday>?edition=...` 核對收據與 SHA-256 後下載既存檔案，不會寫入或渲染。會員模式不提供此公開資料。私人恢復端點 `POST /api/internal/weekly-vocabulary` 需要現有 Cron bearer，內容 `{date: Sunday, attempt: 0..9}`；同 attempt 重送復用工作，改 attempt 可重啟失敗流程，但仍使用同一快照且保留檔案收據。不得把正式 Cron secret 匯出到聊天或測試。
 

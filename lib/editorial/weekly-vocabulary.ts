@@ -24,7 +24,9 @@ export async function renderWeeklyVocabularyEdition(store:DocumentStore,sunday:s
  const key=weeklyVocabularyKey(sunday),job=await store.get<WeeklyVocabularyJob>(key);if(!job)throw Error('WEEKLY_NOT_PREPARED');
  if(job.status==='empty'||job.files[edition])return job;
  const output=await deps.render(job.snapshot,edition);if(!output.pages||output.bytes.length>4_000_000)throw Error('WEEKLY_PDF_INVALID');
- const file:WeeklyFile={path:`weekly-vocabulary/${sunday}/${job.fingerprint}/${edition}.pdf`,sha256:createHash('sha256').update(output.bytes).digest('hex'),pages:output.pages,bytes:output.bytes.length};
+ const sha256=createHash('sha256').update(output.bytes).digest('hex');
+ // Concurrent delivery must never overwrite the bytes named by another receipt.
+ const file:WeeklyFile={path:`weekly-vocabulary/${sunday}/${job.fingerprint}/${edition}-${sha256}.pdf`,sha256,pages:output.pages,bytes:output.bytes.length};
  await deps.upload(file.path,output.bytes);
  return changeDocument<WeeklyVocabularyJob>(store,key,()=>{throw Error('WEEKLY_NOT_PREPARED');},current=>{
   if(current.fingerprint!==job.fingerprint)throw Error('WEEKLY_SOURCE_CHANGED');current.files[edition]=file;

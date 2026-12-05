@@ -12,7 +12,7 @@ export async function GET(request:Request,{params}:{params:Promise<{date:string}
  try{
   const {date,edition}=input.data,job=await documentStore().get<WeeklyVocabularyJob>(weeklyVocabularyKey(date)),file=job?.files[edition];
   if(job?.status!=='ready'||!file)return json({error:'NOT_FOUND'},404);
-  if(file.path!==`weekly-vocabulary/${date}/${job.fingerprint}/${edition}.pdf`)throw Error('WEEKLY_FILE_INVALID');
+  if(file.path!==`weekly-vocabulary/${date}/${job.fingerprint}/${edition}-${file.sha256}.pdf`)throw Error('WEEKLY_FILE_INVALID');
   const {data,error}=await serviceDatabase().storage.from('issue-files').download(file.path);if(error||!data)throw Error('WEEKLY_FILE_UNAVAILABLE');
   const bytes=Buffer.from(await data.arrayBuffer());if(createHash('sha256').update(bytes).digest('hex')!==file.sha256)throw Error('WEEKLY_FILE_INVALID');
   return new Response(bytes,{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="DD_week_${date}_${edition}_vocabulary.pdf"`,'Cache-Control':'public, max-age=3600'}});

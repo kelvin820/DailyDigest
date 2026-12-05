@@ -79,6 +79,12 @@ app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules
 app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 try{
  for(let i=0;;i++){try{if((await fetch(origin+'/api/editorial/status')).ok)break;}catch{}if(i>100)throw Error('START_FAILED');await delay(200);}
+ if(process.env.DD_QA_SHARING_ONLY==='1'){
+  pdfUploadRejectedOnce=true;finalPdfRejectedOnce=true;
+  const release={version:1,jobId:randomUUID(),fingerprint:'f'.repeat(64),issueDate:today,createdAt:new Date().toISOString(),releasedAt:new Date().toISOString(),approvalMethod:'scheduled_auto',pdfs:[],editions:base.editions.map(e=>({...structuredClone(e),issueDate:today,reviewCopy:false,isDemo:false,publishedAt:today+'T04:00:00Z'}))};
+  rows.set('dayday:web:v1:release:'+today,release);browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});const context=await browser.newContext({viewport:{width:1440,height:1000}});
+  await verifySharingPrint({context,origin,issue:release.editions.find(e=>e.edition==='junior'),release,rows,files,counts,today});
+ }else{
  browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
  assert.equal((await fetch(origin+'/api/internal/pdf',{method:'POST',body:'{}'})).status,401);assert.equal((await fetch(origin+'/api/editorial/news')).status,401);assert.equal((await fetch(origin+'/api/cron/daily')).status,401);
  await page.goto(origin+'/editor');await page.getByLabel('管理密碼',{exact:true}).fill('synthetic-news-editor-password-for-qa');await page.getByRole('button',{name:'解鎖',exact:true}).click();
@@ -122,8 +128,15 @@ try{
  const before={...counts},body={action:'schedule',issueDate:today};
  const schedule=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:body});assert.equal(schedule.status(),200,await schedule.text());const run=(await schedule.json()).runId;
  const again=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:body});assert.equal((await again.json()).runId,run);
- let release;
- for(let i=0;i<90;i++){release=[...rows.values()].find(r=>r.issueDate===today&&r.approvalMethod==='scheduled_auto');if(release)break;await delay(2000);}
+ let release,lastPdfProgress=-1;
+ // This test injects an upload failure during final printing. Allow the durable
+ // retry plus six real Chromium exports on slower local machines.
+ for(let i=0;i<240;i++){
+  release=[...rows.values()].find(r=>r.issueDate===today&&r.approvalMethod==='scheduled_auto');if(release)break;
+  const progress=[...files.keys()].filter(path=>path.includes('/published-')&&path.endsWith('.pdf')).length;
+  if(progress!==lastPdfProgress){console.log('Final publication PDFs saved: '+progress+'/6');lastPdfProgress=progress;}
+  await delay(2000);
+ }
  assert.ok(release,'Scheduled automatic release did not complete');assert.equal(release.jobId,id);assert.deepEqual(counts,before);assert.equal(release.pdfs.length,6);
  let publicIssue;
  for(let attempt=0;attempt<45;attempt++){
@@ -144,5 +157,6 @@ try{
  const repeatedStudy=await context.request.post(origin+'/api/editorial/setup',{headers:{origin},data:studyInput});assert.equal(repeatedStudy.status(),200);assert.equal(counts.images,14,'A study replay must never call the paid image model again');
  assert.ok(pdfUploadRejectedOnce);assert.ok(finalPdfRejectedOnce);assert.equal(new Set([...files.keys()].filter(path=>path.includes('/published-')).map(path=>path.split('/').slice(0,-1).join('/'))).size,1,'Final retries must reuse one publication folder and its receipts');assert.ok([...rows.keys()].some(k=>k.includes('pdf:render:')));assert.deepEqual(errors,[]);await writeFile('output/news-workflow/verification.json',JSON.stringify({syntheticExternalServices:true,realBrowser:true,realWorkflow:true,realPdf:true,privatePdfWorker:true,recoveredPdfUpload:true,finalPublicationRetryUsedSameFolder:true,oneRequestFourPanels:true,adultPureBlackWhite:true,idempotentStudy:true,shortlist:10,manualSelectionSaved:true,continuedAfterPageClosed:true,automaticRelease:true,idempotentSchedule:true,quizQuestions:36,questionEditing:true,singleQuestionModelCalls:counts.quiz,pdfUnchangedByQuestionEdits:true,counts,files:files.size,browserErrors:errors},null,2));
  console.log('PASS: pool → LLM shortlist → manual selection → closed page → durable workflow → 12 stories + 12 images + six PDFs → idempotent automatic release → public assets and downloads');
+ }
 }catch(e){await writeFile('output/news-workflow/failure.log',logs+'\n'+e.stack);await writeFile('output/news-workflow/failure-state.json',JSON.stringify({counts,jobs:[...rows.values()].filter(r=>r.checkpoints)},null,2));throw e;}
 finally{await browser?.close();app?.kill();db.close();}
