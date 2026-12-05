@@ -43,3 +43,11 @@ node scripts/qa-news-workflow.mjs --api-only
 整合測試使用真實 Next.js、Workflow、Chromium PDF、發布及下載；RSS、模型和 Supabase 全部隔離模擬，不含真實金鑰或正式資料庫寫入。`--api-only` 不啟動瀏覽器；不得把它記為已完成真實新聞品質或手機瀏覽器驗收。`--serve` 可開啟獨立的模擬編輯室，以 CUA 另行驗證介面。
 
 真實新聞與模型的選題好壞，需要在部署的「試看新版選題」另跑並人工審閱；合成測試只能證明流程、證據檢查與四篇搭配機制，不代表模型已選出有趣的真實新聞。
+
+## 部署與正式設定核對
+
+2026-12-05：一般 Preview 部署沒有 `EDITOR_ACTION_SECRET` 與 `LLM_API_KEY`，兩者只設定於 Production，因此原 Preview 無法解鎖，與使用者輸入是否正確無關。
+
+使用者明確同意後，已用現有 Production 設定建立未指派正式網域的部署：`https://daily-digest-4ac5o5c22-ckm13.vercel.app`，程式為 `ff7fa0d`。已在該部署讀回狀態確認 editorConfigured、llmConfigured、storageConfigured、databaseConnected 均為 true，databaseError 為 null。沒有匯出或重新設定任何正式金鑰。
+
+正式網址仍維持原部署。自動審批拒絕 promote，理由是授權範圍只有不替換正式網址的待驗收部署；未繞過。後續先在上述新部署解鎖管理員，按「試看新版選題（不改今天）」完成一次真實模型測試，保留候選證據及原計畫未變的驗證，再處理正式切換。不得將設定正常誤報為已驗收真實模型選題。
