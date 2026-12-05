@@ -34,6 +34,7 @@ export const assessmentSchemaFor=(count:number)=>z.object({stories:z.array(story
 export const assessmentRequestSchemaFor=(count:number)=>z.object({stories:z.array(storyAssessmentSchema.omit({evidenceQuote:true}).extend({id:z.enum(Array.from({length:count},(_,i)=>'S'+(i+1)) as [string,...string[]]),evidenceIndex:z.number().int().min(0)})).length(count)}).strict();
 export const evidenceChecksSchemaFor=(count:number)=>z.object({checks:z.array(z.object({id:z.enum(Array.from({length:count},(_,i)=>'S'+(i+1)) as [string,...string[]]),faithful:z.boolean(),evidenceSupportsHook:z.boolean(),studentSuitable:z.boolean(),roles:z.array(z.enum(['current','discovery','life'])).max(3),reasonZh:z.string().max(140)}).strict()).length(count)}).strict();
 export const attentionChecksSchemaFor=(count:number)=>z.object({checks:z.array(z.object({id:z.enum(Array.from({length:count},(_,i)=>'G'+(i+1)) as [string,...string[]]),sameEvent:z.boolean()}).strict()).length(count)}).strict();
+export const hookRepairsSchemaFor=(count:number)=>z.object({patches:z.array(z.object({id:z.enum(Array.from({length:count},(_,i)=>'S'+(i+1)) as [string,...string[]]),hookZh:z.string().min(1).max(80),evidenceIndex:z.number().int().min(0)}).strict()).length(count)}).strict();
 export type StoryEvidenceCheck=z.infer<ReturnType<typeof evidenceChecksSchemaFor>>['checks'][number];
 // The model chooses evidence, but never has to copy/escape English quotations
 // or count words. Each window retains its exact original source span.

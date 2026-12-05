@@ -13,6 +13,11 @@ import sharp from 'sharp';
 import {PDFDocument} from 'pdf-lib';
 const base=JSON.parse(await readFile('content/publications/catalog.json','utf8')).packets.find(p=>p.id==='2026-11-19-r5');
 const apiOnly=process.argv.includes('--api-only'),serveOnly=process.argv.includes('--serve');
+if(process.env.DD_QA_CLOUD==='1'){
+ assert.ok(apiOnly,'Cloud verification requires API-only mode');
+ const {default:serverChromium}=await import('@sparticuz/chromium');
+ process.env.DD_CHROME=await serverChromium.executablePath();
+}
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const rows=new Map(),files=new Map(),counts={select:0,facts:0,write:0,review:0,images:0,rateLimits:0,quiz:0},errors=[];let app,browser,logs='',pdfUploadRejectedOnce=false,finalPdfRejectedOnce=false;
 await mkdir('output/news-workflow',{recursive:true});await mkdir('.runtime',{recursive:true});

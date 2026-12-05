@@ -224,6 +224,21 @@ test('a recovered evidence group retains its new checks after the original criti
  assert.ok(round.repairedIds?.every(id=>round.evidenceChecks?.some(c=>c.id===id&&c.faithful&&c.evidenceSupportsHook)));
 });
 
+test('quote-only repair changes the hook and evidence, preserves approved copy, and requires fresh checks',async()=>{
+ const items=candidates(12),store=new Memory(),base=provider(items,s=>({...s,hookZh:'模型解出 49 題。'}));let repairs=0;
+ const model:TextModelProvider={async generateStructured(r){
+  if(r.system.startsWith('Repair only the short editorial hook')){
+   repairs++;const data=r.data as {candidates:{id:string}[]};
+   return {data:r.schema.parse({patches:data.candidates.map(c=>({id:c.id,hookZh:'研究員觀察動物使用工具打開食物容器。',evidenceIndex:0}))}),usage:{input_tokens:1,output_tokens:1}};
+  }
+  return base.p.generateStructured(r);
+ }};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:model,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
+ assert.equal(repairs,1);assert.equal(round.status,'ready');assert.equal(round.candidates.length,8);
+ assert.equal(round.repairedIds?.length,8);assert.equal(round.usage.calls,9);
+ assert.ok(round.candidates.every(c=>c.titleZh?.startsWith('具體的故事 ')&&!c.angle?.hookZh.includes('49')&&c.angle?.evidenceQuote));
+});
+
 test('default pool expands without changing saved settings or custom source selections',async()=>{
  const store=new Memory(),newIds=['science-explores','science-news','mongabay'];
  const legacy=['bbc-world','bbc-tech','guardian-life','guardian-tech','guardian-world','guardian-culture','guardian-discovery','smithsonian','global-voices'];
