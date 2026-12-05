@@ -22,9 +22,9 @@ export async function startBackfill(store:DocumentStore,id:string){
  await changeDocument<BackfillCampaign>(store,campaignKey(id),()=>{throw Error('NOT_FOUND');},c=>{c.runId=runId;});return runId;
 }
 
-export async function startManualPublication(store:DocumentStore,id:string,fingerprint:string){
+export async function startManualPublication(store:DocumentStore,id:string,fingerprint:string,learningFingerprint?:string){
  const {queuePublication,publicationTaskKey,failPublication}=await import('./manual-publication');
- const task=await queuePublication(store,id,fingerprint);if(task.status==='published'||task.runId)return task;
+ const task=await queuePublication(store,id,fingerprint,learningFingerprint);if(task.status==='published'||task.runId)return task;
  try{
   let runId:string;try{runId=(await start(manualPublicationWorkflow,[id,fingerprint],{experimental_hook:{token:'dayday:manual-publication:'+id+':'+fingerprint+':'+task.attempt,experimental_minRetention:'7 days'}})).runId;}
   catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}

@@ -6,3 +6,12 @@
 .editor-source{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid #20201e22;line-height:1.5}.editor-source input{margin-top:6px;flex-shrink:0}.editor-source small{display:block;margin-top:5px;font-size:12px;opacity:.8}
 .editor-confirm{display:flex;gap:10px;align-items:flex-start;margin:20px 0}.editor-confirm input{margin-top:5px}.editor-progress{border-block:1px solid #20201e44;padding:12px 0}.review-records ol{padding-left:24px;overflow-wrap:anywhere}.review-records li{padding:4px 0;font-size:13px}.review-records time{font-variant-numeric:tabular-nums}.review-room [role=alert]{color:#8a251d;overflow-wrap:anywhere}.story-regeneration .editor-session{font-size:11px;gap:8px}.story-regeneration .editor-unlock{margin:12px 0}.story-regeneration .editorial-scores{display:flex;flex-wrap:wrap;gap:10px}.story-regeneration .editorial-scores label{min-width:80px}
 @media(max-width:600px){.editor-source{font-size:14px}.editor-create fieldset{padding:10px}.editor-confirm{font-size:14px}.editor-session{gap:10px}}
+.reading-quality,.quiz-editor{margin-top:22px;padding-top:16px;border-top:1px solid #a8a08a;font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.reading-quality h3,.quiz-editor h3{font:600 17px 'DD Sans','DD CJK',sans-serif;margin:0 0 12px}
+.reading-quality dl{display:flex;gap:15px;flex-wrap:wrap;margin:0}.reading-quality dl div{min-width:100px}.reading-quality dt{font-size:12px}.reading-quality dd{margin:4px 0 0;font-size:14px}
+.quality-reminder{color:#943a2b}.reading-quality ul{padding-left:20px}.quiz-review-preview{padding-left:20px}.quiz-review-preview>li{margin:15px 0;border-bottom:1px solid #c5baa1;padding-bottom:12px}
+.quiz-review-preview p{font-size:13px}.quiz-review-preview blockquote{margin:10px 0;border-left:2px solid #9e9278;padding-left:10px;font-size:12px}
+.quiz-question-editor{margin:12px 0;padding:12px 0;border-top:1px solid #b5a990}.quiz-question-editor summary{font-weight:600}
+.quiz-question-editor fieldset{border:0;padding:0;margin:0;min-width:0}.quiz-question-editor label{display:block;margin:12px 0;font-size:12px}
+.quiz-question-editor textarea,.quiz-question-editor input{display:block;width:100%;font:inherit;padding:8px;margin-top:5px;border:1px solid #b5a990;background:#fffef988;box-sizing:border-box}
+.quiz-question-editor select{margin-left:10px}.quiz-question-editor button{margin:6px 10px 6px 0;font-size:12px}.quiz-editor>button{font-size:12px;margin-top:10px}

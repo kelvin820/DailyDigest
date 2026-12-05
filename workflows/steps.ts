@@ -12,6 +12,7 @@ import {campaignKey,prepareBackfillDay,reportBackfillDay,type BackfillCampaign} 
 import {changeDocument} from '../lib/editorial/web-store';
 import {publicationEditions} from '../lib/editorial/event-date';
 import {publicationPlan} from '../lib/editorial/publication-plan';
+import {lockLearning,learningFingerprint} from '../lib/editorial/learning-quizzes';
 export async function loadDailyStep(date:string){'use step';return scheduledPlan(documentStore(),date);}
 export async function prepareDailyStep(date:string){'use step';return prepareScheduledJob(documentStore(),date);}
 prepareDailyStep.maxRetries=0;
@@ -20,7 +21,7 @@ export async function advanceEditionStep(id:string){
  'use step';
  const store=documentStore();let job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status==='needs_attention'&&job.error==='GENERATION_PROMPTS_CHANGED')job=await retryPromptSnapshot(store,id);
- if(job.status==='needs_attention'&&job.error==='MODEL_SCHEMA_INVALID'&&!job.activeStep)job=await retryWebGeneration(store,id);
+ if(job.status==='needs_attention'&&!job.editions.length&&job.error==='MODEL_SCHEMA_INVALID'&&!job.activeStep)job=await retryWebGeneration(store,id);
  // PDF errors are safe to retry; an in-flight model request is never repeated.
  if(job.status==='needs_attention'&&job.editions.length===3&&!job.activeStep&&job.error?.startsWith('PDF_'))job=await retryWebPdfs(store,id);
  if(job.status!=='needs_attention')job=await advanceWebJob(store,id,{maxModelSteps:3,render:(j,e)=>dispatchWebPdfs(j,e)});
@@ -36,6 +37,8 @@ export async function publicationStep(id:string){
 }
 export async function publishDailyStep(id:string,publication:{pdfs:WebPdf[];releasedAt:string;fingerprint:string}){
  'use step';
+ const current=await documentStore().get<WebJob>(jobKey(id));if(!current||!canPublishWebJob(current))throw Error('PUBLICATION_CHECKS_FAILED');
+ await lockLearning(documentStore(),id,learningFingerprint(current));
  const release=await publishScheduledJob(documentStore(),id,{...publication,releasedAt:new Date().toISOString()});invalidateWebReleases();revalidatePath('/');revalidatePath('/issues');revalidatePath('/issues/'+release.issueDate);return release.issueDate;
 }
 export async function loadBackfillStep(id:string){

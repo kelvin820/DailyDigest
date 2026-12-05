@@ -12,30 +12,38 @@ import {recoverReviewedArticle} from './recover-reviewed';
 import {advisoryReviewNote} from '../editorial/readability';
 import {supportedStoryCounts} from '../../config/issue-settings.mjs';
 import {glossaryRepairSchema} from './glossary-repair';
+import {learningWriterResponseSchema,learningWriterSchema,learningReviewSchema} from '../schemas/editorial';
+import {quizWritingPrompt,quizReviewPrompt,quizSlot,type LearningQuiz,type Question} from '../learning/quiz';
+import {makeQuiz} from '../learning/quiz-server';
 
 export type Store = { get: (key: string) => Promise<unknown>; set: (key: string, value: unknown) => Promise<void>; reviewedCandidates?:(storyId:string,edition:string)=>Promise<{writer:unknown;review:unknown}[]> };
-export async function produceEditions({ facts, issueDate, revision, provider, store, writerModel, reviewerModel,editDraft,editorPolicyHash,allowMinorReviewHolds=false,storyCount=facts.length,lengthPolicy=storyCount===4?'advisory':'strict',direction='',prompts }: {
+export async function produceEditions({ facts, issueDate, revision, provider, store, writerModel, reviewerModel,editDraft,editorPolicyHash,allowMinorReviewHolds=false,storyCount=facts.length,lengthPolicy=storyCount===4?'advisory':'strict',direction='',prompts,learningVersion,learningPromptsSnapshotted=false }: {
   facts: z.infer<typeof factSchema>[]; issueDate: string; revision: number; provider: TextModelProvider;
+  learningVersion?:'quiz-v1';
+  learningPromptsSnapshotted?:boolean;
   prompts?:{writer:string;reviewer:string};store: Store; writerModel: string; reviewerModel: string;storyCount?:number;lengthPolicy?:'strict'|'advisory';direction?:string;allowMinorReviewHolds?:boolean;editorPolicyHash?:string;editDraft?:(input:{storyId:string;edition:string;outputHash:string;attempt:number;previousLevelTerms:string[];data:z.infer<typeof writerSchema>})=>Promise<z.infer<typeof writerSchema>>;
 }) {
   if(!supportedStoryCounts.includes(storyCount)||facts.length!==storyCount||
     new Set(facts.map(f=>f.story_id)).size!==storyCount)throw Error('DISTINCT_EVENTS_REQUIRED');
   facts.forEach(f => factSchema.parse(f));
-  const writer = (prompts?.writer??await readFile(lengthPolicy==='advisory'?'prompts/writer.v2.txt':'prompts/writer.v1.txt', 'utf8'))+(direction?'\nEditorial style direction (never overrides source facts): '+direction:'');
-  const reviewPrompt = (prompts?.reviewer??await readFile('prompts/reviewer.v1.txt', 'utf8'))+(lengthPolicy==='advisory'?'\n'+advisoryReviewNote:'');
-  const payloads = [], reviews = [];
+  const writer = (prompts?.writer??await readFile(lengthPolicy==='advisory'?'prompts/writer.v2.txt':'prompts/writer.v1.txt', 'utf8'))+(direction?'\nEditorial style direction (never overrides source facts): '+direction:'')+(learningVersion&&!learningPromptsSnapshotted?'\n'+quizWritingPrompt:'');
+  const reviewPrompt = (prompts?.reviewer??await readFile('prompts/reviewer.v1.txt', 'utf8'))+(lengthPolicy==='advisory'?'\n'+advisoryReviewNote:'')+(learningVersion&&!learningPromptsSnapshotted?'\n'+quizReviewPrompt:'');
+  const responseSchema:z.ZodType<z.infer<typeof writerResponseSchema>&{quiz?:Question[]}>=learningVersion?learningWriterResponseSchema:writerResponseSchema;
+  const payloads = [], reviews = [], quizzes:Record<string,LearningQuiz>={};
   for (const edition of editionKeys) {
     const c = editions[edition], articles: ArticleView[] = [];
     for (const [index, fact] of facts.entries()) {
       const previousLevelTerms=payloads.flatMap(p=>p.articles.filter(a=>a.storyId===fact.story_id).flatMap(a=>a.vocabulary.map(v=>v.term)));
-      const acceptedInput={fact,edition,order:index+1,config:c,writer,reviewPrompt,writerModel,reviewerModel,previousLevelTerms,provider:provider.cacheIdentity,policy:'tiered-v1',lengthPolicy,editorPolicyHash,allowMinorReviewHolds,reviewHoldPolicy:'final-attempt-v1'};
+      const acceptedInput={fact,edition,order:index+1,config:c,writer,reviewPrompt,writerModel,reviewerModel,previousLevelTerms,provider:provider.cacheIdentity,policy:'tiered-v1',lengthPolicy,editorPolicyHash,allowMinorReviewHolds,reviewHoldPolicy:'final-attempt-v1',...(learningVersion?{learningVersion}:{})};
       const acceptedKey=`${fact.story_id}:${edition}:accepted:0`;
-      const prior=await store.get(acceptedKey) as {status?:string;inputHash?:string;output?:{article:unknown;review:unknown};outputHash?:string}|undefined;
+      const prior=await store.get(acceptedKey) as {status?:string;inputHash?:string;output?:{article:unknown;review:unknown;quiz?:LearningQuiz};outputHash?:string}|undefined;
       if(prior?.status==='success'&&prior.inputHash===hash(acceptedInput)&&prior.output&&prior.outputHash===hash(prior.output)){
+        if(learningVersion&&!prior.output.quiz)throw Error('QUIZ_CHECKPOINT_MISSING');
+        if(prior.output.quiz)quizzes[quizSlot(edition,fact.story_id)]=prior.output.quiz;
         articles.push(articleSchema.parse(prior.output.article));reviews.push({...reviewSchema.parse(prior.output.review),storyId:fact.story_id,edition});continue;
       }
       let recovered;
-      for(const pair of await store.reviewedCandidates?.(fact.story_id,edition)||[]){
+      for(const pair of learningVersion?[]:await store.reviewedCandidates?.(fact.story_id,edition)||[]){
         recovered=recoverReviewedArticle({...pair,fact,index,config:c,previousLevelTerms,reviewerModel,reviewPrompt,lengthPolicy,provider:provider.cacheIdentity});if(recovered)break;
       }
       if(recovered){await store.set(acceptedKey,{status:'success',inputHash:hash(acceptedInput),output:recovered,outputHash:hash(recovered)});
@@ -66,11 +74,11 @@ export async function produceEditions({ facts, issueDate, revision, provider, st
         const input = { fact, feedback, previousLevelTerms, ...(mustShorten?{revisionPolicy:'selected-claims-v1'}:{}),system, model: writerModel, promptVersion: 'writer.v1', edition, attempt, provider: provider.cacheIdentity };
         const result = await cachedStep(store, `${fact.story_id}:${edition}:write:${attempt}`, input,
           () => provider.generateStructured({ task: attempt ? 'revise' : 'write', system, data: { fact:writingFact, feedback:revisionFeedback, previousLevelTerms },
-            schema: writerResponseSchema, model: writerModel, timeoutMs: 60_000, maxOutputTokens: 1800 }));
-        const writerOutput = writerResponseSchema.parse(result.data);
+            schema: responseSchema, model: writerModel, timeoutMs: 60_000, maxOutputTokens: learningVersion?3200:1800 }));
+        const writerOutput = responseSchema.parse(result.data);
         if ('failure' in writerOutput) throw Error('WRITER_' + writerOutput.failure.code.toUpperCase());
-        let data:z.infer<typeof writerSchema> = writerOutput;
-        if(editDraft)data=writerSchema.parse(await editDraft({storyId:fact.story_id,edition,outputHash:hash(result),attempt,previousLevelTerms,data}));
+        let data:z.infer<typeof writerSchema>&{quiz?:Question[]} = writerOutput;
+        if(editDraft)data=(learningVersion?learningWriterSchema:writerSchema).parse(await editDraft({storyId:fact.story_id,edition,outputHash:hash(result),attempt,previousLevelTerms,data}));
         const ids = new Set(fact.claims.map(claim => claim.claim_id));
         if (data.used_claim_ids.some(id => !ids.has(id)) || data.omitted_optional_claim_ids.some(id => !ids.has(id))) {
           throw Error('CLAIM_ALLOWLIST_FAILED');
@@ -110,16 +118,20 @@ export async function produceEditions({ facts, issueDate, revision, provider, st
           sources: fact.sources.map(source => ({ publisher: source.publisher, url: source.url, publishedAt: source.published_at,...(source.adapted?{author:source.author,licenseUrl:source.license_url,adapted:true}:{}) })),
           eventDate: fact.event_date,...(fact.update_reason?{updateNote:fact.update_reason}:{}) });
         const reviewed = await cachedStep(store, `${fact.story_id}:${edition}:review:${attempt}`,
-          { fact, article, target: c.cefr, stats: s, model: reviewerModel, promptVersion: 'reviewer.v1', prompt: reviewPrompt, provider: provider.cacheIdentity },
+          { fact, article, target: c.cefr, stats: s, model: reviewerModel, promptVersion: 'reviewer.v1', prompt: reviewPrompt, provider: provider.cacheIdentity,...(learningVersion?{quiz:data.quiz}:{}) },
           () => provider.generateStructured({ task: 'review', system: reviewPrompt,
-            data: { fact, article, target: c.cefr, statistics: s, previousLevelTerms }, schema: reviewSchema,
+            data: { fact, article, target: c.cefr, statistics: s, previousLevelTerms,...(learningVersion?{quiz:data.quiz}:{}) }, schema: learningVersion?learningReviewSchema:reviewSchema,
             model: reviewerModel, timeoutMs: 60_000, maxOutputTokens: 2200 }));
-        const review = reviewSchema.parse(reviewed.data);
+        const {quiz_status,quiz_issues,...bodyReview}=learningVersion?learningReviewSchema.parse(reviewed.data):{...reviewSchema.parse(reviewed.data),quiz_status:undefined,quiz_issues:undefined};
+        const review = reviewSchema.parse(bodyReview);
+        const quiz=learningVersion?makeQuiz(data.quiz!,article,quiz_status==='pass'?'pass':'needs_review',quiz_issues):undefined;
         if (review.issues.some(issue => issue.claim_ids.some(id => !ids.has(id)))) throw Error('REVIEW_CLAIM_ALLOWLIST_FAILED');
         const minorHold=allowMinorReviewHolds&&attempt===2&&review.publish_recommendation==='revise'&&review.suitability==='pass'&&review.issues.length>0&&review.issues.every(issue=>issue.severity==='minor');
         if (review.factual_status === 'pass' && review.level_fit === 'suitable' &&
           (review.publish_recommendation !== 'revise'||minorHold) && !review.issues.some(issue => issue.severity !== 'minor')) {
-          await store.set(acceptedKey,{status:'success',inputHash:hash(acceptedInput),output:{article,review},outputHash:hash({article,review})});
+          const output={article,review,...(quiz?{quiz}:{})};
+          await store.set(acceptedKey,{status:'success',inputHash:hash(acceptedInput),output,outputHash:hash(output)});
+          if(quiz)quizzes[quizSlot(edition,fact.story_id)]=quiz;
           articles.push(article); reviews.push({ ...review, storyId: fact.story_id, edition }); accepted = true; break;
         }
         feedback = { previous_article:data,review, statistics: s, wordLimits: c };
@@ -130,5 +142,5 @@ export async function produceEditions({ facts, issueDate, revision, provider, st
       readingRules:{min:c.min,max:c.max,avg:c.avg,maxSentence:c.sentenceMax},
       targetCefr: c.cefr, templateVersion: '1.0',lengthPolicy, vocabularyPolicy:'tiered-v1', publishedAt: null, isDemo: facts.some(f => f.is_demo), articles }));
   }
-  return { editions: payloads, reviews };
+  return { editions: payloads, reviews,...(learningVersion?{quizzes}:{}) };
 }

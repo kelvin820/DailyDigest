@@ -37,7 +37,7 @@ export async function POST(req:Request){try{
  if(input.action==='select')return json({plan:await selectNews(store,input.issueDate,input.roundId,input.ids,input.by)});
  if(input.action==='schedule')return json({runId:await startDaily(store,input.issueDate)});
  await selectNews(store,input.issueDate,input.roundId,input.ids);
- const job=await createWebJob(store,input.id,{kind:'news',issueDate:input.issueDate,roundId:input.roundId,sourceIds:input.ids,direction:input.direction,imageGeneration:true,autoSelect:false});
+ const job=await createWebJob(store,input.id,{kind:'news',learningVersion:'quiz-v1',issueDate:input.issueDate,roundId:input.roundId,sourceIds:input.ids,direction:input.direction,imageGeneration:true,autoSelect:false});
  await changeDocument<NewsPlan>(store,newsPlanKey(input.issueDate),()=>emptyNewsPlan(input.issueDate),p=>{p.jobId=job.id;p.updatedAt=new Date().toISOString();});
  const runId=await startEdition(store,job.id);return json({id:job.id,runId},201);
 }catch(e){return webError(e);}}

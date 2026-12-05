@@ -5,10 +5,11 @@ import type {Packet} from '../publications/catalog';
 import type {BenchmarkDraft} from './benchmarks';
 import {regenerationRequestSchema} from './requests';
 import type {NewsCandidate} from './news-config';
+import type {LearningQuiz} from '../learning/quiz';
 
 export const webGenerationSchema=z.discriminatedUnion('kind',[
- z.object({kind:z.literal('generate'),issueDate:z.iso.date(),sourceIds:z.array(z.string().min(1).max(100)).length(4).refine(v=>new Set(v).size===4),direction:z.string().trim().max(1200).default('')}).strict(),
- z.object({kind:z.literal('news'),issueDate:z.iso.date(),roundId:z.uuid(),sourceIds:z.array(z.string().min(1).max(100)).length(4).refine(v=>new Set(v).size===4),direction:z.string().trim().max(1200).default(''),imageGeneration:z.literal(true).default(true),autoSelect:z.boolean().default(false),campaignId:z.uuid().optional()}).strict(),
+ z.object({kind:z.literal('generate'),learningVersion:z.literal('quiz-v1').optional(),issueDate:z.iso.date(),sourceIds:z.array(z.string().min(1).max(100)).length(4).refine(v=>new Set(v).size===4),direction:z.string().trim().max(1200).default('')}).strict(),
+ z.object({kind:z.literal('news'),learningVersion:z.literal('quiz-v1').optional(),issueDate:z.iso.date(),roundId:z.uuid(),sourceIds:z.array(z.string().min(1).max(100)).length(4).refine(v=>new Set(v).size===4),direction:z.string().trim().max(1200).default(''),imageGeneration:z.literal(true).default(true),autoSelect:z.boolean().default(false),campaignId:z.uuid().optional()}).strict(),
  z.object({kind:z.literal('regenerate'),request:regenerationRequestSchema}).strict(),
 ]);
 export type WebGenerationInput=z.infer<typeof webGenerationSchema>;
@@ -16,6 +17,8 @@ export type WebFact=z.infer<typeof factSchema>;
 export type Checkpoint={status:'success';inputHash:string;output:unknown;outputHash:string};
 export type WebPdf={path:string;sha256:string;pages:number;edition:string;mode:'color'|'ink'};
 export type WebJob={version:number;id:string;createdAt:string;updatedAt:string;issueDate:string;revision:number;
+ learningVersion?:'quiz-v1';quizzes?:Record<string,LearningQuiz>;quizLockedAt?:string;
+ quizRequest?:{id:string;edition:'elementary'|'junior'|'senior';storyId:string;index:number;startAttempt:number};
  status:'pending'|'running'|'needs_review'|'needs_attention';kind:'generate'|'regenerate';
  input:WebGenerationInput;facts:WebFact[];model:string;reviewerModel:string;promptHash:string;promptSnapshot?:{writer:string;reviewer:string};imageSnapshots:Record<string,ArticleView['image']>;
  context?:ReturnType<typeof import('./regeneration').resolveRegeneration>;
@@ -33,6 +36,6 @@ export type WebJob={version:number;id:string;createdAt:string;updatedAt:string;i
  additionalNewsCandidates?:NewsCandidate[];recoveryRounds?:string[];
  sourceRecoveryVersion?:number;
 };
-export type WebRelease={version:number;jobId:string;fingerprint:string;issueDate:string;createdAt:string;releasedAt:string;approvalMethod:'web_manual'|'scheduled_auto';editions:EditionView[];pdfs:WebPdf[]};
+export type WebRelease={version:number;jobId:string;fingerprint:string;issueDate:string;createdAt:string;releasedAt:string;approvalMethod:'web_manual'|'scheduled_auto';editions:EditionView[];pdfs:WebPdf[];learningVersion?:'quiz-v1';quizzes?:Record<string,LearningQuiz>};
 
-export type WebJobReview=Pick<WebJob,'id'|'issueDate'|'status'|'usage'|'pdfs'|'error'|'events'|'editions'|'reviews'|'activeStep'|'lease'|'execution'|'imageStates'|'imageErrors'>;
+export type WebJobReview=Pick<WebJob,'id'|'issueDate'|'status'|'usage'|'pdfs'|'error'|'events'|'editions'|'reviews'|'activeStep'|'lease'|'execution'|'imageStates'|'imageErrors'|'learningVersion'|'quizzes'|'quizRequest'|'quizLockedAt'>;

@@ -4,8 +4,9 @@ import {articleSchema} from '../schemas/edition';
 import {factSchema} from '../schemas/editorial';
 import {editorialReviewSchema} from './quality';
 import {regenerationRequestSchema} from './requests';
+import {quizRecordSchema} from '../learning/quiz';
 
-export const benchmarkDraftSchema=z.object({storyId:z.string(),edition:z.enum(['elementary','junior','senior']),article:articleSchema.nullable(),writerMs:z.number().nonnegative(),reviewerMs:z.number().nonnegative(),writerCalls:z.number().int().nonnegative(),reviewerCalls:z.number().int().nonnegative(),errors:z.array(z.string()),warnings:z.array(z.string()).optional(),assessment:editorialReviewSchema.nullable(),firstPass:z.boolean(),reused:z.boolean().optional()});
+export const benchmarkDraftSchema=z.object({storyId:z.string(),edition:z.enum(['elementary','junior','senior']),article:articleSchema.nullable(),writerMs:z.number().nonnegative(),reviewerMs:z.number().nonnegative(),writerCalls:z.number().int().nonnegative(),reviewerCalls:z.number().int().nonnegative(),errors:z.array(z.string()),warnings:z.array(z.string()).optional(),assessment:editorialReviewSchema.nullable(),firstPass:z.boolean(),reused:z.boolean().optional(),quiz:quizRecordSchema.optional()});
 export const benchmarkSchema=z.object({
  id:z.string().regex(/^[a-z0-9-]{1,80}$/),issueDate:z.iso.date(),model:z.string(),status:z.enum(['complete','partial','needs_source']),
  kind:z.enum(['benchmark','regeneration']).optional(),

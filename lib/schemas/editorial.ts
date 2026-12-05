@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { vocabularySchema } from './edition';
 import { httpsUrl } from './urls';
+import {questionsSchema} from '../learning/quiz';
 export const claimSchema = z.object({ claim_id: z.string().min(1), text: z.string().min(1),
   supporting_source_ids: z.array(z.string().min(1)).min(1), evidence_ref: z.string().min(1),
   status: z.enum(['reported_plan', 'reported', 'completed', 'uncertain']), must_keep: z.boolean() }).strict();
@@ -29,6 +30,8 @@ export const writerSchema = z.object({ headline: z.string().min(1).max(130),
 export const writerResponseSchema = z.union([writerSchema, z.object({ failure: z.object({
   code: z.enum(['insufficient_evidence', 'cannot_meet_level']), reason: z.string().min(1),
 }).strict() }).strict()]);
+export const learningWriterSchema=writerSchema.extend({quiz:questionsSchema});
+export const learningWriterResponseSchema=z.union([learningWriterSchema,z.object({failure:z.object({code:z.enum(['insufficient_evidence','cannot_meet_level']),reason:z.string().min(1)}).strict()}).strict()]);
 export const reviewSchema = z.object({
   factual_status: z.enum(['pass', 'needs_revision', 'insufficient_evidence']),
   level_fit: z.enum(['suitable', 'too_hard', 'too_simple', 'uncertain']),
@@ -37,3 +40,4 @@ export const reviewSchema = z.object({
     claim_ids: z.array(z.string()), suggested_action: z.string() }).strict()),
   publish_recommendation: z.enum(['pass', 'revise', 'human_review']),
 }).strict();
+export const learningReviewSchema=reviewSchema.extend({quiz_status:z.enum(['pass','needs_revision']),quiz_issues:z.array(z.string())});

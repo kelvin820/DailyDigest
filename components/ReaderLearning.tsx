@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import Link from 'next/link';
 import type {ArticleView} from '../lib/schemas/edition';
 import type {Edition} from '../config/editions';
+import type {ReactNode} from 'react';
 import {cardId,categoryLabels,dueCards,recommendStories,streak,weeklySummary,type LearningState,type StorySummary} from '../lib/reader/learning';
 
 export function ReadingStatus({state,today,complete,completionAt,currentIssue,count,remaining,continueHref}:{state:LearningState;today:string;complete:boolean;completionAt?:string;currentIssue:boolean;count:number;remaining:number;continueHref?:string}){
@@ -43,7 +44,7 @@ export function VocabularyNotebook({state,today,onBegin,onAnswer,onRemove}:{stat
   </section>;
 }
 
-export function WeeklyReading({state,today,issueDate,edition}:{state:LearningState;today:string;issueDate:string;edition:Edition}){
+export function WeeklyReading({state,today,issueDate,edition,children}:{state:LearningState;today:string;issueDate:string;edition:Edition;children?:ReactNode}){
   const [library,setLibrary]=useState<{items:StorySummary[];status:'idle'|'loading'|'ready'|'failed'}>({items:[],status:'idle'});
   const summary=today?weeklySummary(state,today):null,category=summary?.favourite;
   useEffect(()=>{
@@ -58,7 +59,7 @@ export function WeeklyReading({state,today,issueDate,edition}:{state:LearningSta
   const recommendations=recommendStories(library.items,state,today,issueDate,summary.favourite),check=streak(state.days,today);
   return <section className="reader-learning-section" aria-labelledby="weekly-title"><h2 id="weekly-title">本週回顧</h2>
     {!summary.readCount&&!summary.savedCount?<p>本週還沒開始，讀第一篇吧。</p>:<dl className="weekly-stats"><div><dt>本週已讀</dt><dd>{summary.readCount} 篇</dd></div><div><dt>本週收藏</dt><dd>{summary.savedCount} 個生詞</dd></div><div><dt>連續閱讀</dt><dd>{check.count} 天</dd></div><div><dt>最常讀的分類</dt><dd>{summary.favourite?categoryLabels[summary.favourite]:'還沒有'}</dd></div></dl>}
-    <p className="learning-note">依本機讀者的實際閱讀時間統計，週一重新起算；舊紀錄保留已讀標記，沒有時間的紀錄不追溯計算。</p>
+    {children}<p className="learning-note">依本機讀者的實際閱讀時間統計，週一重新起算；舊紀錄保留已讀標記，沒有時間的紀錄不追溯計算。</p>
     {category&&<div className="reading-recommendations"><h3>為你推薦</h3><p>你常讀 {categoryLabels[category]}，這幾篇也許喜歡。</p>{recommendations.length?<ul>{recommendations.map(s=><li key={s.issueDate+':'+s.storyId}><Link href={`/issues/${s.issueDate}/stories/${encodeURIComponent(s.storyId)}?edition=${edition}`}><span lang="en">{s.headline}</span><small>{s.issueDate}</small></Link></li>)}</ul>:
       library.status==='failed'?<p>暫時無法載入推薦，稍後再試。<Link href="/issues">瀏覽已出刊 →</Link></p>:library.status==='ready'?<p>目前沒有其他未讀的同類文章。<Link href="/issues">瀏覽已出刊 →</Link></p>:<p role="status">正在找過往故事…</p>}</div>}
   </section>;
