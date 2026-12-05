@@ -34,4 +34,8 @@
 - `scripts/qa-learning-tools.mjs`：隔離 Chrome 操作，三程度 × 桌機／手機、答題與重新載入、本機讀者／程度／版本隔離、無語音支援降級。語音 API 為可觀測 mock，沒有實際 Safari 裝置驗證。截圖及紀錄位於 `output/learning-tools-qa/`，不進 Git。
 - `DD_QA_DEV=1 node scripts/qa-news-workflow.mjs`：隔離新聞、模型、Supabase 與儲存，真實瀏覽器、Workflow 及 PDF 引擎；包含三十六題、審核修題、關頁單題重生及自動發布。以 `output/news-workflow/verification.json` 的成功紀錄為準，不能視為正式供應商或當天正式排程驗證。
 
+本輪完整流程已成功：十二次寫稿、十二次複核產生 36 題；單題修訂只增加一次模型請求，保存、核准、冪等重送均不重做六份 PDF。包含一次模型 429、草稿上傳失敗恢復與正式 PDF 重試共用出版資料夾。型別與修改範圍 lint 通過。
+
+應用提交 `81ff2e9` 已部署為 `daily-digest-cyxsijs11-ckm13.vercel.app`（`dpl_CgCKjzexFadFjEQ1uL3CkUjMW7s3`）並切換正式網域。正式獨立 Chrome 唯讀驗證三程度各四個朗讀控制、舊刊回空題目、錯誤題目查詢 400、未登入審核 API 401，無瀏覽器錯誤或資料修改。11/27 文章 API 與彩色 PDF 更新前後雜湊完全一致。當時最新已刊為 12/05，其工作沿舊契約，沒有補題或重印。新部署十分鐘內錯誤查詢返回零筆；不能據此保證下一次供應商實際生成一定成功。
+
 會員同步、分享、PWA 與分析仍是後續批次。測驗失敗不可透過重新生成整期來排查，以免重複模型與圖片用量。
