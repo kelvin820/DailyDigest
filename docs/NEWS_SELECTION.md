@@ -63,3 +63,13 @@ node scripts/qa-news-workflow.mjs --api-only
 - `scripts/check-live-selection.ts` 僅由明確指定 buildCommand 執行，綁定專案與日期。inspect 只讀；resume-preview 綁定已知失敗 round、固定新 round ID、最多一次模型請求；fresh-preview 從即時 pool 完整測試，最多兩次請求。兩種預覽都驗證正式資料雜湊，追加付費測試須在本次使用者確認的次數內。一般 build 不執行，沒有增加公開診斷入口或匯出憑證。
 - `pnpm build` 的獨立部署 `https://daily-digest-20goml5xz-ckm13.vercel.app` 已 Ready，保留最新 main 的 reader-learning 功能。先前自訂 webpack 部署撞到 Hobby 12 functions 上限；正常 Turbopack 打包已成功，不需要升級方案。
 - v3 證據段落編號的真實模型測試仍待追加測試次數授權；不可將本機合成流程成功說成真實新聞選題已通過。
+
+
+## 本次交接狀態
+
+- 整合分支 `codex/story-selection-integration` 基於 main `306bf92`，保留 reader-learning，來源修正提交 `2bc761c`。GitHub 分支已備份，未合併 main。
+- 最終獨立驗收部署： https://daily-digest-bywo4la75-ckm13.vercel.app ，Vercel Ready，程式為 `2bc761c`，Production 設定、skip-domain。普通建置不執行任何診斷模型請求。正式網址仍為現有 reader-learning 部署。
+- 153 項完整單元／回歸測試與型別檢查通過；其後新增失敗回覆保存測試，NVIDIA 四項專項測試亦全部通過，未追加真實模型呼叫。
+- 證據段落編號版本的完整隔離流程已通過：候選十篇、四篇手選、十二篇文章、十二張圖、六份 PDF、限流延後接續、PDF 儲存失敗恢復、自動發布、最終發布重試沿用資料夾、公開下載。RSS／模型／Supabase 為本機合成服務，Workflow 和 PDF 為真實引擎。`--api-only`，未在此輪聲稱瀏覽器關閉後驗證；報告 `output/news-workflow/verification.json`。
+- 尚待使用者回覆追加最多兩次文字模型測試的問題。收到同意後才執行 `fresh-preview`，固定 round ID `4a55c4b1-f972-4437-b21c-01d4b271cc3d`，依序最多一次即時 pool 初篩、一次正文批次評選，失敗不偷偷增加第三次。這是驗收選題，不能觸發寫稿、生圖、PDF 或正式網址切換。
+- 不可沿用 `--webpack` 診斷部署造成的 functions 上限問題要求使用者付費升級；普通 build 已 Ready。不可把真實模型前兩輪故障、合成測試成功與最終上線狀態混為一談。
