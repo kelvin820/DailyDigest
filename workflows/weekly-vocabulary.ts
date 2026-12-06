@@ -15,8 +15,8 @@ export async function finishWeeklyVocabularyStep(){
 }
 export async function weeklyVocabularyWorkflow(sunday:string){
  'use workflow';
- // The existing daily cron starts this on Sunday midnight in Taipei.
- // Collect after the noon issue; this workflow is independent of daily production.
+ // A dedicated Sunday-noon cron queues this before 13:00 in Taipei.
+ // Collect after the noon issue; never invoke the daily production workflow.
  await sleep(new Date(sunday+'T13:00:00+08:00'));
  if(await prepareWeeklyVocabularyStep(sunday)==='empty')return {status:'empty'};
  for(const edition of ['elementary','junior','senior'] as const)await renderWeeklyVocabularyStep(sunday,edition);
