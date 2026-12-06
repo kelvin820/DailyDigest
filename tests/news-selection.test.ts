@@ -54,8 +54,9 @@ test('the selector reads bodies before ranking, bounds concurrency, and reuses p
 });
 test('fabricated hooks, unsuitable material and duplicate events cannot fill the shortlist',async()=>{
  const store=new Memory(),items=candidates(12);
- const model=provider(items,s=>s.id===items[0].id?{...s,suitable:false}:s.id===items[1].id?{...s,suitable:false}:s.id===items[2].id?{...s,eventKey:'event-'+items[3].id}:s);
- const round=await refreshNewsRound(store,date(),randomUUID(),{provider:model.p,collect:async()=>({candidates:items,failures:[]}),read});
+ const model=provider(items,s=>s.id===items[2].id?{...s,eventKey:'event-'+items[3].id}:s);
+ const verifier:TextModelProvider={async generateStructured(r){const output=await model.p.generateStructured(r);if(!r.system.startsWith('Verify DayDay'))return output;const input=r.data as {candidates:{id:string;title:string}[]};const data=output.data as {checks:{id:string;faithful:boolean;studentSuitable:boolean}[]};return {...output,data:r.schema.parse({checks:data.checks.map(c=>{const title=input.candidates.find(i=>i.id===c.id)!.title;return {...c,...(title===items[0].title?{faithful:false}:{}),...(title===items[1].title?{studentSuitable:false}:{})};})})};}};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:verifier,collect:async()=>({candidates:items,failures:[]}),read});
  assert.ok(!round.candidates.some(c=>c.id===items[0].id||c.id===items[1].id));
  assert.equal(new Set(round.candidates.map(c=>c.eventKey)).size,round.candidates.length);
 
@@ -264,6 +265,13 @@ test('neutral headline suitability reassessment cannot override failed source fa
  }};
  const round=await refreshNewsRound(store,date(),randomUUID(),{provider:model,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
  assert.equal(reviewed,1);assert.equal(round.status,'ready');assert.ok(round.candidates.some(c=>c.id===items[0].id));assert.ok(round.candidates.every(c=>c.id!==items[1].id));
+});
+
+test('the first drafting model cannot veto a source-faithful story approved by independent checks',async()=>{
+ const items=candidates(12),store=new Memory(),base=provider(items,s=>({...s,suitable:false}));
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:base.p,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
+ assert.equal(round.status,'ready');assert.equal(round.candidates.length,10);assert.equal(round.evidenceChecks?.length,12);
+ assert.ok(round.evidenceChecks?.every(c=>c.faithful&&c.evidenceSupportsHook&&c.studentSuitable));
 });
 
 test('default pool expands without changing saved settings or custom source selections',async()=>{

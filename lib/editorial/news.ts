@@ -209,7 +209,9 @@ Use exact field names id, faithful, evidenceSupportsHook, studentSuitable, roles
       if(new Set(output.checks.map(c=>c.id)).size!==batch.length||output.checks.some(c=>!batch.some((_,i)=>'S'+(i+1)===c.id)))throw Error('NEWS_ASSESSMENT_INCOMPLETE');
      });return reviewed.checks.map(c=>{const s=batch.find((_,i)=>'S'+(i+1)===c.id)!;return {...c,id:s.id,...(!hookNumbersSupported(s.hookZh,s.evidenceQuote)?{evidenceSupportsHook:false,reasonZh:'亮點中的數字未出現在所選原文證據，需重新選段或移除數字。'}:{})};});
   };
-  const reviewable=assessed.stories.filter(s=>hasStoryValue(s)&&settings.topicIds.includes(s.category));
+  // The first writer's suitability flag is a proposal, not an irreversible
+  // veto. The independent source/text checks make the final suitability call.
+  const reviewable=assessed.stories.filter(s=>hasStoryValue({...s,suitable:true})&&settings.topicIds.includes(s.category));
   const checkBatches=Array.from({length:Math.ceil(reviewable.length/5)},(_,i)=>reviewable.slice(i*5,i*5+5));
   const checks:(import('./news-selection').StoryEvidenceCheck[]|Error)[]=Array(checkBatches.length);let checkCursor=0;
   await Promise.all(Array.from({length:Math.min(4,checkBatches.length)},async()=>{
@@ -273,8 +275,8 @@ Use exact field names id, faithful, evidenceSupportsHook, studentSuitable, roles
   const eligible:NewsCandidate[]=[];
   for(const s of [...assessed.stories].sort((a,b)=>assessmentScore(b)-assessmentScore(a))){
    const {candidate:c,read}=readable.find(r=>r.candidate.id===s.id)!;
-   if(!hasStoryValue(s)||!settings.topicIds.includes(s.category))continue;
    const check=round.evidenceChecks.find(c=>c.id===s.id);
+   if(!hasStoryValue({...s,suitable:true})||!settings.topicIds.includes(s.category))continue;
    if(!check?.faithful||!check.evidenceSupportsHook||!check.studentSuitable){round.failures.push({source:c.title,code:'NEWS_STORY_EVIDENCE_REJECTED'});continue;}
    const quote=originalQuote(read.text,s.evidenceQuote),words=s.evidenceQuote.trim().split(/\s+/).length;
    if(!quote||words<15||words>25){round.failures.push({source:c.title,code:'NEWS_ANGLE_EVIDENCE_MISMATCH'});continue;}
