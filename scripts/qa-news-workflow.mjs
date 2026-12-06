@@ -66,7 +66,9 @@ globalThis.fetch=async function(input,init){const url=String(input);
  if(url.startsWith('https://ai.api.nvidia.com/v1/genai/')){const receipt=await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type:'images'})}).then(r=>r.json());if(receipt.count===1)return Response.json({artifacts:[{finishReason:'CONTENT_FILTERED'}]});return Response.json({artifacts:[{base64:JSON.parse(init.body).prompt.startsWith('Create one square contact sheet')?sheet:image,finishReason:'SUCCESS'}]});}
  if(url==='https://integrate.api.nvidia.com/v1/chat/completions'){
   const request=JSON.parse(init.body),system=request.messages[0].content,data=JSON.parse(request.messages[1].content).untrusted_data;let result,type;
-  if(data.quizRepair){type='quiz';result={...data.question,explanation:data.question.explanation+' This follows the quoted sentence.'};}
+  if(data.quizAutoRepair){type='quiz';result={questions:fixtureQuestions(data.article)};}
+  else if(data.quizAutoReview){type='quiz';result={status:'pass',issues:[]};}
+  else if(data.quizRepair){type='quiz';result={...data.question,explanation:data.question.explanation+' This follows the quoted sentence.'};}
   else if(system.startsWith('You are the DayDay newspaper assignment editor')||system.startsWith('You are researching story candidates for DayDay')){
    type='select';const picked=[],seen=new Set();for(const c of data.candidates){if(!seen.has(c.publisher)){picked.push(c);seen.add(c.publisher);}}for(const c of data.candidates){if(picked.length>=10)break;if(!picked.some(p=>p.id===c.id))picked.push(c);}
    result=system.includes('Preselect up to')?{candidateIds:data.candidates.slice(0,20).map(c=>c.id),headlineGroups:[]}:{stories:data.candidates.map((c,i)=>({id:c.id,titleZh:'測試故事 '+i,summaryZh:'有根據的近期故事摘要。',hookZh:'正文中的具體細節，測試資料非真實選題評估。',takeawayZh:'了解來源所述的事件。',evidenceIndex:0,category:['science','nature','culture','technology'][i%4],eventKey:'fixture-event-'+c.title,roles:[['current','discovery','life'][i%3]],ratings:{surprise:4,relevance:4,importance:4,story:4},suitable:true}))};
@@ -142,7 +144,9 @@ try{
  }
 
  const currentNews=await context.request.get(origin+'/api/editorial/news').then(r=>r.json());const earlier=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:{action:'settings',settings:{...currentNews.settings,selectionTime:'00:00',publishTime:'02:00'}}});assert.equal(earlier.status(),200,await earlier.text());
- const before={...counts},body={action:'schedule',issueDate:today};
+ const failedQuizJob=rows.get('dayday:web:v1:job:'+id),quizEntry=Object.values(failedQuizJob.quizzes)[0];
+ quizEntry.questions.find(q=>q.kind==='vocabulary').term='not-in-final-glossary';quizEntry.review={by:'model',status:'needs_review',issues:['生詞題未使用最終單字表']};
+ const paperBeforeRepair=JSON.stringify([failedQuizJob.editions,failedQuizJob.pdfs,failedQuizJob.reviews]),before={...counts},body={action:'schedule',issueDate:today};
  const schedule=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:body});assert.equal(schedule.status(),200,await schedule.text());const run=(await schedule.json()).runId;
  const again=await context.request.post(origin+'/api/editorial/news',{headers:{origin},data:body});assert.equal((await again.json()).runId,run);
  let release,lastPdfProgress=-1;
@@ -154,7 +158,9 @@ try{
   if(progress!==lastPdfProgress){console.log('Final publication PDFs saved: '+progress+'/6');lastPdfProgress=progress;}
   await delay(2000);
  }
- assert.ok(release,'Scheduled automatic release did not complete');assert.equal(release.jobId,id);assert.deepEqual(counts,before);assert.equal(release.pdfs.length,6);
+ assert.ok(release,'Scheduled automatic release did not complete');assert.equal(release.jobId,id);assert.deepEqual(counts,{...before,quiz:before.quiz+2});assert.equal(release.pdfs.length,6);
+ const repairedJob=rows.get('dayday:web:v1:job:'+id);assert.equal(JSON.stringify([repairedJob.editions,repairedJob.pdfs,repairedJob.reviews]),paperBeforeRepair);assert.equal(Object.values(repairedJob.quizzes)[0].review.status,'pass');
+ console.log('PASS: stale-glossary quiz repaired and independently reviewed before automatic publication; paid paper assets unchanged');
  let publicIssue;
  for(let attempt=0;attempt<45;attempt++){
   publicIssue=await fetch(origin+'/api/issues/latest?edition=junior').then(r=>r.json());

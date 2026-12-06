@@ -9,6 +9,12 @@ import {z} from 'zod';
 import {databaseConfiguration,documentStore,WEB_PREFIX} from '../lib/editorial/web-store';
 import {newsPlanKey,newsRoundKey,getNewsSettings,type NewsRound,type NewsPlan} from '../lib/editorial/news-config';
 import type {WebRelease,WebJob} from '../lib/editorial/web-types';
+import {editionSchema} from '../lib/schemas/edition';
+import {quizErrors,quizSlot} from '../lib/learning/quiz';
+import {validQuiz,sourceHash} from '../lib/learning/quiz-server';
+import {isLengthReminder} from '../lib/editorial/readability';
+import {learningTermKey} from '../lib/content/vocabulary.mjs';
+import {canPublishWebJob} from '../lib/editorial/web-jobs';
 
 if(process.env.DD_SELECTION_API_TEST!=='1'||process.env.VERCEL_ENV!=='production')throw Error('EXPLICIT_SERVER_API_TEST_REQUIRED');
 const config=databaseConfiguration();if(config.source!=='marketplace'||new URL(config.url||'').hostname!=='oaeihtxvtljnpzuxqtvc.supabase.co')throw Error('API_CHECK_PROJECT_MISMATCH');
@@ -21,8 +27,19 @@ const configured=(name:string,fallback:number)=>Number(process.env[name])>0?Numb
 const projectedTokens=(baseline?.usage.inputTokens??0)+(baseline?.usage.outputTokens??0)+round.usage.inputTokens+round.usage.outputTokens;
 console.log('SELECTION_PUBLISH_BUDGET_CHECK '+JSON.stringify({date,publishedDate,baselineUsage:baseline?.usage,baselineLearningVersion:baseline?.learningVersion??null,selectionSettledUsage:round.usage,selectorMatchesApproved:process.env.SELECTOR_MODEL?.trim()==='nvidia/nemotron-3-ultra-550b-a55b',configured:{calls:configured('MAX_MODEL_CALLS',100),tokens:configured('MAX_MODEL_TOKENS',200000),usd:configured('DAILY_BUDGET_USD',2)},currentDay:dayUsage?{calls:dayUsage.calls,tokens:dayUsage.tokens,spent:dayUsage.spent}:null,historicalBaselinePlusSelectionTokens:projectedTokens,remainingAtHistoricalBaseline:configured('MAX_MODEL_TOKENS',200000)-projectedTokens,projectionIsNotFutureUsageGuarantee:true}));
 const [todayPlan,todayRelease,settings]=await Promise.all([store.get<NewsPlan>(newsPlanKey(date)),store.get<WebRelease>(WEB_PREFIX+'release:'+date),getNewsSettings(store)]);
-const todayJob=todayPlan?.jobId?await store.get<WebJob>(WEB_PREFIX+'job:'+todayPlan.jobId,['status','error','usage','facts','editions','pdfs','imageStates']):null;
+const todayJob=todayPlan?.jobId?await store.get<WebJob>(WEB_PREFIX+'job:'+todayPlan.jobId):null;
 console.log('RELEASE_LIVE_STATE '+JSON.stringify({date,published:!!todayRelease,plan:todayPlan?{jobId:todayPlan.jobId,runId:todayPlan.runId,lockedAt:todayPlan.lockedAt,error:todayPlan.error}:null,job:todayJob?{status:todayJob.status,error:todayJob.error,usage:todayJob.usage,facts:todayJob.facts.length,articles:todayJob.editions.reduce((n,e)=>n+e.articles.length,0),pdfs:todayJob.pdfs.length,images:Object.values(todayJob.imageStates??{}).filter(s=>s==='done').length}:null,schedule:{enabled:settings.autoEnabled,selectionTime:settings.selectionTime,publishTime:settings.publishTime}}));
+if(todayJob&&!todayRelease){
+ const failedQuizzes=todayJob.learningVersion?todayJob.editions.flatMap(e=>e.articles.flatMap(a=>{
+  const q=todayJob.quizzes?.[quizSlot(e.edition,a.storyId)];
+  return validQuiz(q,a)?[]:[{edition:e.edition,storyId:a.storyId,sourceMatches:q?.sourceHash===sourceHash(a),review:q?.review,errors:q?quizErrors(q.questions,a):['MISSING_QUIZ']}];
+ })):[];
+ const failedReviews=todayJob.reviews.filter(r=>r.factual_status!=='pass'||r.level_fit!=='suitable'||r.suitability!=='pass'||r.publish_recommendation!=='pass'||r.issues.some(i=>i.severity!=='minor'));
+ const draftErrors=todayJob.drafts.flatMap(d=>{const errors=d.errors.filter(e=>!isLengthReminder(e));return errors.length?[{edition:d.edition,storyId:d.storyId,errors}]:[];});
+ const vocabulary=todayJob.facts.flatMap(f=>{const terms=todayJob.editions.flatMap(e=>e.articles.filter(a=>a.storyId===f.story_id).flatMap(a=>a.vocabulary.map(v=>learningTermKey(v.term))));return terms.length===6&&new Set(terms).size===6?[]:[{storyId:f.story_id,terms}];});
+ const schemas=todayJob.editions.flatMap(e=>{const p=editionSchema.safeParse(e);return p.success?[]:[{edition:e.edition,issues:p.error.issues}];});
+ console.log('PUBLICATION_GATE_DIAGNOSTIC '+JSON.stringify({date,canPublish:canPublishWebJob(todayJob),activeStep:todayJob.activeStep,lease:todayJob.lease,reviewCount:todayJob.reviews.length,uniqueReviewCount:new Set(todayJob.reviews.map(r=>r.storyId+':'+r.edition)).size,learningVersion:todayJob.learningVersion,quizLockedAt:todayJob.quizLockedAt,failedQuizzes,failedReviews,draftErrors,vocabulary,schemas,nonGeneratedImages:todayJob.editions.flatMap(e=>e.articles.filter(a=>a.image.kind!=='generated_illustration').map(a=>({edition:e.edition,storyId:a.storyId,kind:a.image.kind})))}));
+}
 const fingerprint=async()=>createHash('sha256').update(JSON.stringify(await Promise.all([store.get(newsPlanKey(date)),store.get(WEB_PREFIX+'release:'+date),store.get(newsPlanKey(publishedDate)),store.get(WEB_PREFIX+'release:'+publishedDate),store.get(WEB_PREFIX+'job:'+release.jobId)]))).digest('hex');
 const before=await fingerprint(),roundBefore=JSON.stringify(round);
 const base='http://127.0.0.1:4352';

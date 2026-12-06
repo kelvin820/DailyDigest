@@ -18,6 +18,7 @@ export type Checkpoint={status:'success';inputHash:string;output:unknown;outputH
 export type WebPdf={path:string;sha256:string;pages:number;edition:string;mode:'color'|'ink'};
 export type WebJob={version:number;id:string;createdAt:string;updatedAt:string;issueDate:string;revision:number;
  learningVersion?:'quiz-v1';quizzes?:Record<string,LearningQuiz>;quizLockedAt?:string;
+ quizRepairAttempts?:Record<string,number>;
  quizRequest?:{id:string;edition:'elementary'|'junior'|'senior';storyId:string;index:number;startAttempt:number};
  status:'pending'|'running'|'needs_review'|'needs_attention';kind:'generate'|'regenerate';
  input:WebGenerationInput;facts:WebFact[];model:string;reviewerModel:string;promptHash:string;promptSnapshot?:{writer:string;reviewer:string};imageSnapshots:Record<string,ArticleView['image']>;

@@ -1,5 +1,14 @@
 import {sleep} from 'workflow';
-import {advanceEditionStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,manualPublicationPdfStep,finishManualPublicationStep,failManualPublicationStep} from './steps';
+import {advanceEditionStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,manualPublicationPdfStep,finishManualPublicationStep,failManualPublicationStep,repairDailyQuizzesStep} from './steps';
+
+async function prepareDailyQuizzes(id:string){
+ for(let i=0;i<48;i++){
+  const state=await repairDailyQuizzesStep(id);if(state.ready)return;
+  if(!state.repairable)throw Error(state.error||'QUIZ_REVIEW_REQUIRED');
+  if(state.waitUntil)await sleep(new Date(state.waitUntil));else await sleep('1s');
+ }
+ throw Error('QUIZ_REPAIR_STEP_LIMIT');
+}
 
 export async function generateEditionWorkflow(id:string){
  'use workflow';
@@ -26,6 +35,7 @@ export async function dailyEditionWorkflow(date:string){
   if(!selected)throw Error('DAILY_PREPARATION_INCOMPLETE');if(selected.skip)return {status:'already_released_or_disabled'};
   const state=await generateEditionWorkflow(selected.id);
   if(state.status!=='needs_review'){await recordDailyFailureStep(date,state.error||'GENERATION_INCOMPLETE');return state;}
+  await prepareDailyQuizzes(selected.id);
   // Render the final, non-preview PDFs before the publication deadline.
   const publication=await publicationStep(selected.id);
   await sleep(new Date(plan.publishAt));
@@ -41,7 +51,7 @@ export async function backfillWeekWorkflow(campaignId:string){
    let id:string|undefined;for(let retry=0;retry<3;retry++){try{id=await prepareBackfillStep(campaignId,date);break;}catch(error){if(retry===2||!String(error).includes('MODEL_RATE_LIMITED'))throw error;await sleep('1m');}}
    if(!id)throw Error('BACKFILL_PREPARATION_INCOMPLETE');const state=await generateEditionWorkflow(id);
    if(state.status!=='needs_review'){await reportBackfillStep(campaignId,date,state.error||'GENERATION_INCOMPLETE');continue;}
-   const publication=await publicationStep(id);await publishDailyStep(id,publication);await reportBackfillStep(campaignId,date);
+   await prepareDailyQuizzes(id);const publication=await publicationStep(id);await publishDailyStep(id,publication);await reportBackfillStep(campaignId,date);
   }catch(e){await reportBackfillStep(campaignId,date,e instanceof Error?e.message:'BACKFILL_FAILED');}
  }
  return (await finishBackfillStep(campaignId)).status;

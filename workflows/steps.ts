@@ -13,6 +13,15 @@ import {changeDocument} from '../lib/editorial/web-store';
 import {publicationEditions} from '../lib/editorial/event-date';
 import {publicationPlan} from '../lib/editorial/publication-plan';
 import {lockLearning,learningFingerprint} from '../lib/editorial/learning-quizzes';
+import {quizzesReady} from '../lib/editorial/learning-quizzes';
+import {nextQuizRepair} from '../lib/editorial/quiz-repair';
+export async function repairDailyQuizzesStep(id:string){
+ 'use step';
+ const store=documentStore();let job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
+ if(!quizzesReady(job)&&nextQuizRepair(job))job=await advanceWebJob(store,id,{repairQuizzes:true,maxModelSteps:3});
+ return {ready:quizzesReady(job),repairable:!!nextQuizRepair(job)&&job.status!=='needs_attention',error:job.error,waitUntil:job.waitUntil};
+}
+repairDailyQuizzesStep.maxRetries=0;
 export async function loadDailyStep(date:string){'use step';return scheduledPlan(documentStore(),date);}
 export async function prepareDailyStep(date:string){'use step';return prepareScheduledJob(documentStore(),date);}
 prepareDailyStep.maxRetries=0;

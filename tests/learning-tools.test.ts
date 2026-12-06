@@ -16,6 +16,7 @@ import {resolveRegeneration,regenerateOneStory} from '../lib/editorial/regenerat
 import type {DocumentStore} from '../lib/editorial/web-store';
 import type {WebJob} from '../lib/editorial/web-types';
 import type {TextModelProvider} from '../lib/providers/text';
+import {nextQuizRepair} from '../lib/editorial/quiz-repair';
 const packet=publicationCatalog.packets.find(p=>p.id==='2026-11-19-r5')!;
 const article=packet.editions[0].articles[0],questions=fixtureQuestions(article) as Question[];
 test('single-grade rewrite preserves the other eleven articles and quizzes',async()=>{
@@ -83,6 +84,40 @@ test('single-question regeneration reuses the worker budget/checkpoints and neve
  assert.equal(completed.quizzes![slot].review.status,'needs_review');assert.equal(canPublishWebJob(completed),false);
  await advanceWebJob(store,job.id,{provider});assert.equal(calls,1);
 });
+test('automatic quiz repair resumes a paid question checkpoint, independently reviews final glossary and preserves all paper assets',async()=>{
+ const {store,job}=await ready(),slot=quizSlot('elementary',article.storyId);
+ job.quizzes![slot].questions.find(q=>q.kind==='vocabulary')!.term='absent';job.quizzes![slot].review.status='needs_review';await saveJob(store,job);
+ const before=structuredClone(job);let writes=0,reviews=0;
+ const provider:TextModelProvider={async generateStructured(r){
+  const d=r.data as {article:typeof article;quizAutoRepair?:boolean;quizAutoReview?:boolean};assert.deepEqual(d.article.vocabulary,article.vocabulary);
+  if(r.task==='review'){reviews++;assert.equal(d.quizAutoReview,true);return {data:r.schema.parse({status:'pass',issues:[]}),usage:{input_tokens:10,output_tokens:10}};}
+  writes++;assert.equal(d.quizAutoRepair,true);return {data:r.schema.parse({questions:fixtureQuestions(article)}),usage:{input_tokens:10,output_tokens:10}};
+ }};
+ let current=await advanceWebJob(store,job.id,{provider,repairQuizzes:true,maxModelSteps:1,render:async()=>{throw Error('PDF must not render');}});
+ assert.equal(writes,1);assert.equal(reviews,0);assert.equal(current.activeStep,null);assert.equal(current.quizRepairAttempts?.[slot],undefined);
+ current=await advanceWebJob(store,job.id,{provider,repairQuizzes:true,maxModelSteps:1});
+ assert.equal(writes,1);assert.equal(reviews,1);assert.equal(quizzesReady(current),true);assert.equal(current.quizzes![slot].review.by,'model');
+ assert.equal(current.quizRepairAttempts?.[slot],1);assert.deepEqual(current.editions,before.editions);assert.deepEqual(current.pdfs,before.pdfs);assert.deepEqual(current.reviews,before.reviews);assert.equal(jobFingerprint(current),jobFingerprint(before));
+ await advanceWebJob(store,job.id,{provider,repairQuizzes:true});assert.equal(writes+reviews,2);
+});
+
+test('automatic quiz repair retains semantic rejection and stops after two attempts without weakening publication checks',async()=>{
+ const {store,job}=await ready(),slot=quizSlot('elementary',article.storyId);job.quizzes![slot].review.status='needs_review';await saveJob(store,job);let calls=0;
+ const provider:TextModelProvider={async generateStructured(r){calls++;return {data:r.schema.parse(r.task==='review'?{status:'needs_revision',issues:['答案與文章不一致']}:{questions:fixtureQuestions(article)}),usage:{input_tokens:10,output_tokens:10}};}};
+ let current=await advanceWebJob(store,job.id,{provider,repairQuizzes:true,maxModelSteps:3});assert.equal(current.quizzes![slot].review.status,'needs_review');assert.equal(canPublishWebJob(current),false);
+ current=await advanceWebJob(store,job.id,{provider,repairQuizzes:true,maxModelSteps:3});assert.equal(current.quizRepairAttempts?.[slot],2);assert.equal(nextQuizRepair(current),undefined);
+ await advanceWebJob(store,job.id,{provider,repairQuizzes:true});assert.equal(calls,4);assert.equal(canPublishWebJob(current),false);
+});
+
+test('automatic quiz repair cannot approve editor holds, source changes or locked learning content',async()=>{
+ const {store,job}=await ready(),slot=quizSlot('elementary',article.storyId);job.quizzes![slot].review={by:'editor',status:'needs_review',issues:[]};
+ assert.equal(nextQuizRepair(job),undefined);job.quizzes![slot].review.by='model';job.quizzes![slot].sourceHash='0'.repeat(64);assert.equal(nextQuizRepair(job),undefined);
+ job.quizzes![slot].sourceHash=sourceHash(article);job.quizLockedAt=new Date().toISOString();assert.equal(nextQuizRepair(job),undefined);
+ delete job.quizLockedAt;job.quizzes![slot].review.by='editor';await saveJob(store,job);
+ await advanceWebJob(store,job.id,{repairQuizzes:true,provider:{async generateStructured(){throw Error('No model call allowed');}}});
+ assert.equal(canPublishWebJob((await store.get<WebJob>(jobKey(job.id)))!),false);
+});
+
 test('twelve writers produce all 36 questions in existing calls; replay reuses all successful outputs',async()=>{
  let writes=0,reviews=0;const map=new Map<string,unknown>(),store={get:async(k:string)=>map.get(k),set:async(k:string,v:unknown)=>{map.set(k,v);}};
  const provider:TextModelProvider={cacheIdentity:'learning-fixture',async generateStructured(r){
