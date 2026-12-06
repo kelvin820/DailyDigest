@@ -1,5 +1,7 @@
 # Daily Digest 選題與頭條雷達交接
 
+交付狀態（2026-12-06）：應用程式 `ebc9e72` 已在獨立 Production 設定部署 Ready，正式網域未切換。最終驗收網址：https://daily-digest-2u40qaukx-ckm13.vercel.app/editor 。完整驗證與備份見文件末段。
+
 更新：2026-12-06。工作分支 `codex/story-selection-integration`。這批修改來源池、正文選題、跨媒體事件關注度、編輯室候選與診斷；保留三種程度、十二張 AI 插畫、六份 PDF、09:00 選題／12:00 發布及已核准 PDF 模板。
 
 ## 四篇搭配
@@ -110,3 +112,24 @@ SELECTOR_MODEL 既有 Production secret 是舊模型；本次驗收部署以 bui
 round `55fcc420-27a0-41aa-8c36-cebbb6020161` 的原始真實選題在 `6a45a9d` 執行：20 篇正文已讀、15 篇完成評選，一組失敗已排除，最終 Ready 九篇且四位置均有匹配，含 BBC 的 NVIDIA／黃仁勳後續。約 162 秒，11 份已結算回覆、input 71,392／output 6,359 tokens。calls 計已結算回覆，未知用量另保留在帳本，不能當完整 HTTP 請求總數。
 
 同輪正常管理員登入、401／403／422、已完成預覽重播、三程度既有文章與六份既有 PDF 全通過；六份均兩頁且原 SHA-256 相同，兩天的 plan／release 與既有 job 沒變。同建置的合成 Next／Workflow／Chromium 出刊與下載亦通過。最後 UI 讀取修正部署會回放這個已完成輪次，避免重複付費；以相同後端程式再次核對 API 與合成出刊。
+
+
+## 最終交付
+
+- 應用程式：`ebc9e72`，整合 GitHub main `35d90fb`，分支 `codex/story-selection-integration`。
+- 驗收部署：https://daily-digest-2u40qaukx-ckm13.vercel.app/editor ，Ready，Production 設定、skip-domain。只有該部署的 SELECTOR_MODEL build/runtime override 為已測試 Ultra；全域設定及正式網址尚未動。
+- 真實新聞原輪次 `55fcc420-27a0-41aa-8c36-cebbb6020161` 在後端 `6a45a9d` 執行：94 篇索引、20 篇已讀、15 篇完成評選、一組逾時已排除，最終九篇、四角色均匹配。包含 BBC 的 NVIDIA／黃仁勳報導；第一篇為 OpenAI／Anthropic 的加密安全新訊。原輪次約 162 秒。交付 UI 部署回放該輪，未重跑付費模型。
+- 同一交付部署完成：正常登入、401／403／422、三程度文章讀取、既有六份兩頁 PDF 原雜湊一致、回放不改已保存 round、12/05 與 12/06 的正式 plan／release 及既有 job 雜湊不變。
+- 同一交付建置的合成出刊通過：真實 Next、Workflow、Linux Chromium；RSS／模型／Supabase 為合成；十二篇、十二張圖、三十六題、六份 PDF、429 與儲存故障恢復、冪等自動發布和公開下載。API-only，沒有聲稱視覺或關頁後驗收。
+- 181 項單元／回歸、型別、修改範圍 lint 通過。瀏覽器 CDP 曾逾時，視覺驗收仍待補；沒有建立保護繞過、匯出 key 或 cookie。
+- 本機備份：專案根目錄 `output/backups/2026-12-06-news-selection/`，含完整 tracked 源碼 ZIP、全部 Git 歷史 bundle、驗證 JSON／紀錄及 SHA-256。私人 env 不在源碼 ZIP；這是源碼與 Git 歷史備份，未宣稱備份 Supabase 資料庫。
+
+### 使用者審閱
+
+在驗收版解鎖後展開「選題紀錄與失敗原因」→「讀取選題紀錄」→ 最新已完成輪次的「查看已完成預覽」。此流程只回放現有資料，不改今天或呼叫模型。正式切換前不要從驗收版保存全域來源池，以免舊正式程式不識別新增來源 ID。
+
+### 後續可做
+
+正式切換仍需明確批准：先前自動審批拒絕 promote，範圍僅允許不取代正式網址的驗收部署。若批准，需一併對齊全域 SELECTOR_MODEL，並核對已排程且可能綁定舊部署的每日 Workflow，不能假設既有睡眠中的 run 已自動換版本。
+
+再累積七天實際出刊觀察與選題回看；本次沒有宣稱真實連續七天已驗證。較大範圍的全網新聞雷達、通訊社轉載去重與每小時報導增速尚未實作；目前關注度只代表所選候選池。既有期刊與核准 PDF 模板保持原版本。
