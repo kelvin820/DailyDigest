@@ -11,6 +11,8 @@ import {BrandLogo} from './BrandLogo';
 import {ReadingStatus,VocabularyNotebook,VocabularySave,WeeklyReading} from './ReaderLearning';
 import {ReadingQuiz,useReadingQuizzes,WeeklyQuizScore} from './ReadingQuiz';
 import {ArticleSpeech,useArticleSpeech} from './ArticleSpeech';
+import {ArticleShare,CompletionShare} from './ArticleShare';
+import {streak} from '../lib/reader/learning';
 
 export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scope:string;currentDate:string;storyId?:string}){
   const router=useRouter(),progress=useReadingProgress(issue,scope),today=useDeviceDay();
@@ -40,14 +42,16 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     </header>
     {issue.isDemo?<div className="notice"><b>虛構樣刊</b> 故事為虛構內容。</div>:issue.reviewCopy?<div className="notice"><b>試閱刊</b> 本期尚未正式發布。</div>:issue.issueDate!==currentDate?<div className="notice"><b>今日版尚未更新</b> 目前閱讀 {issue.issueDate} 已發布期刊。</div>:null}
     <section className="reading-tools" aria-label="閱讀設定"><div className="edition-picker">{editionKeys.map(e=><button key={e} aria-pressed={issue.edition===e} onClick={()=>changeEdition(e)}><span>{editions[e].label}</span><small>{e===issue.edition?issue.targetCefr:editions[e].cefr}</small></button>)}</div>
-      <div className="downloads"><a href={'/api/issues/'+issue.issueDate+'/pdf?edition='+issue.edition+'&mode=color'}><ArrowDownToLine size={16}/> 彩色 PDF</a><a href={'/api/issues/'+issue.issueDate+'/pdf?edition='+issue.edition+'&mode=ink'}>省墨版 ↗</a></div>
+      <div className="downloads"><a className="print-current" href={'/api/issues/'+issue.issueDate+'/pdf?edition='+issue.edition+'&mode=color'}><ArrowDownToLine size={16}/> 列印本期 · 彩色 PDF</a><a href={'/api/issues/'+issue.issueDate+'/pdf?edition='+issue.edition+'&mode=ink'}>省墨版 ↗</a></div>
     </section>
     <div className="progress-row"><label>本機讀者 <select aria-label="本機讀者" value={profile} onChange={e=>changeProfile(e.target.value)}><option value="reader-1">讀者 1</option><option value="reader-2">讀者 2</option><option value="reader-3">讀者 3</option></select></label><span><BookOpen size={15}/> 已讀 {read.length} / {count}</span><progress max={count} value={read.length} aria-label="已讀篇數"/><button onClick={reset}>重置</button></div>
     <ReadingStatus state={learning} today={today} complete={read.length===count} completionAt={completionAt} currentIssue={issue.issueDate===today} count={count} remaining={count-read.length} continueHref={continueHref}/>
+    {today===issue.issueDate&&read.length===count&&!issue.reviewCopy&&!issue.isDemo&&<CompletionShare date={issue.issueDate} edition={issue.edition} count={count} streak={streak(learning.days,today).count}/>}
     {storyId&&<Link className="back" href={'/issues/'+issue.issueDate+'?edition='+issue.edition}>← 返回本期{cn}則</Link>}
     <section className={storyId?'story-detail':'article-grid'}>{issue.articles.filter(a=>!storyId||a.storyId===storyId).map(a=><article className="article" id={'story-'+a.storyId} key={a.storyId}>
       <ArticleSpeech article={a} speech={speech}/><ArticleContent article={a}/><VocabularySave article={a} cards={learning.cards} onSave={progress.saveWord}/>
       {quizzes[a.storyId]&&<ReadingQuiz quiz={quizzes[a.storyId]} scope={scope} profile={profile} date={issue.issueDate} storyId={a.storyId} edition={issue.edition}/>}
+      {!issue.reviewCopy&&!issue.isDemo&&<ArticleShare key={issue.edition+':'+a.storyId} article={a} date={issue.issueDate} edition={issue.edition}/>}
       <div className="article-actions"><Link href={'/issues/'+issue.issueDate+'/stories/'+a.storyId+'?edition='+issue.edition}>放大閱讀 <ArrowUpRight size={14}/></Link><button aria-pressed={read.includes(a.storyId)} onClick={()=>toggle(a.storyId)}>{read.includes(a.storyId)?<><Check size={15}/> 已讀完</>:'讀完了 ○'}</button></div>
     </article>)}</section>
     <div className="end-note"><span>✦</span><h2>{read.length===count?'今天的'+cn+'則，讀完了！':'A little reading. A wider world.'}</h2><p>{read.length===count?'辛苦了，留一點好奇心給明天。':'每天一點英文，認識更大的世界。'}</p></div>

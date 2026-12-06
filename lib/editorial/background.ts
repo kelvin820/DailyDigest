@@ -4,6 +4,14 @@ import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manual
 import {campaignKey,type BackfillCampaign} from './backfill';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import {newsPlanKey,emptyNewsPlan,type NewsPlan} from './news-config';
+import {weeklyVocabularyWorkflow} from '../../workflows/weekly-vocabulary';
+import {sundayOnDate} from '../reader/weekly-vocabulary';
+export async function startWeeklyVocabulary(store:DocumentStore,date:string,attempt=0){
+ if(!sundayOnDate(date))return null;
+ let runId:string;try{runId=(await start(weeklyVocabularyWorkflow,[date],{experimental_hook:{token:'dayday:weekly-vocabulary:v1:'+date+(attempt?':retry:'+attempt:''),experimental_minRetention:'7 days'}})).runId;}
+ catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
+ await changeDocument<{version:number;runId:string}>(store,WEB_PREFIX+'workflow:weekly-vocabulary:'+date,()=>({version:0,runId}),v=>{v.runId=runId;});return runId;
+}
 export async function startEdition(store:DocumentStore,id:string,attempt=0){
  let runId:string;try{runId=(await start(generateEditionWorkflow,[id],{experimental_hook:{token:'dayday:edition:'+id+(attempt?':resume:'+attempt:''),experimental_minRetention:'7 days'}})).runId;}
  catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
