@@ -239,6 +239,33 @@ test('quote-only repair changes the hook and evidence, preserves approved copy, 
  assert.ok(round.candidates.every(c=>c.titleZh?.startsWith('具體的故事 ')&&!c.angle?.hookZh.includes('49')&&c.angle?.evidenceQuote));
 });
 
+test('one invalid hook correction cannot discard seven independently rechecked corrections',async()=>{
+ const items=candidates(12),store=new Memory(),base=provider(items,s=>({...s,hookZh:'模型解出 49 題。'}));
+ const model:TextModelProvider={async generateStructured(r){
+  if(r.system.startsWith('Repair only the short editorial hook')){
+   const data=r.data as {candidates:{id:string}[]};return {data:r.schema.parse({patches:data.candidates.map((c,i)=>({id:c.id,hookZh:i?'研究員觀察動物使用工具打開食物容器。':'模型解出 999 題。',evidenceIndex:0}))}),usage:{input_tokens:1,output_tokens:1}};
+  }
+  return base.p.generateStructured(r);
+ }};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:model,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
+ assert.equal(round.status,'ready');assert.equal(round.candidates.length,7);
+ assert.equal(round.repairedIds?.length,7);assert.ok(round.candidates.every(c=>!c.angle?.hookZh.includes('999')));
+ assert.ok(round.failures.some(f=>f.code==='NEWS_ANGLE_EVIDENCE_MISMATCH'));
+});
+
+test('neutral headline suitability reassessment cannot override failed source facts or see omitted adult details',async()=>{
+ const items=candidates(12),store=new Memory(),base=provider(items),attention=attentionFor(items.slice(0,2),5);let reviewed=0;
+ items[0]={...items[0],attention:{...attention,eventKey:'neutral-lead'}};items[1]={...items[1],attention:{...attention,eventKey:'false-lead'}};
+ const model:TextModelProvider={async generateStructured(r){
+  if(r.system.startsWith('Assess suitability of the proposed')){reviewed++;const data=r.data as {candidates:Record<string,unknown>[]};assert.equal(data.candidates.length,1);assert.ok(data.candidates.every(c=>!('articleText' in c)));return {data:r.schema.parse({checks:[{id:'S1',studentSuitable:true,reasonZh:'中性選段沒有不適齡細節。'}]}),usage:{input_tokens:1,output_tokens:1}};}
+  const output=await base.p.generateStructured(r);
+  if(r.system.startsWith('Verify DayDay')){const input=r.data as {candidates:{id:string;title:string}[]};const value=output.data as {checks:{id:string;faithful:boolean;studentSuitable:boolean}[]};return {...output,data:r.schema.parse({checks:value.checks.map(c=>{const title=input.candidates.find(i=>i.id===c.id)!.title;return {...c,...(title===items[0].title?{studentSuitable:false}:{}),...(title===items[1].title?{faithful:false,studentSuitable:false}:{})};})})};}
+  return output;
+ }};
+ const round=await refreshNewsRound(store,date(),randomUUID(),{provider:model,collect:async()=>({candidates:items,failures:[]}),read,preview:true});
+ assert.equal(reviewed,1);assert.equal(round.status,'ready');assert.ok(round.candidates.some(c=>c.id===items[0].id));assert.ok(round.candidates.every(c=>c.id!==items[1].id));
+});
+
 test('default pool expands without changing saved settings or custom source selections',async()=>{
  const store=new Memory(),newIds=['science-explores','science-news','mongabay'];
  const legacy=['bbc-world','bbc-tech','guardian-life','guardian-tech','guardian-world','guardian-culture','guardian-discovery','smithsonian','global-voices'];
