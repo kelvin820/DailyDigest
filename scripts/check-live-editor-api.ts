@@ -8,7 +8,7 @@ import {PDFDocument} from 'pdf-lib';
 import {z} from 'zod';
 import {databaseConfiguration,documentStore,WEB_PREFIX} from '../lib/editorial/web-store';
 import {newsPlanKey,newsRoundKey,type NewsRound} from '../lib/editorial/news-config';
-import type {WebRelease} from '../lib/editorial/web-types';
+import type {WebRelease,WebJob} from '../lib/editorial/web-types';
 
 if(process.env.DD_SELECTION_API_TEST!=='1'||process.env.VERCEL_ENV!=='production')throw Error('EXPLICIT_SERVER_API_TEST_REQUIRED');
 const config=databaseConfiguration();if(config.source!=='marketplace'||new URL(config.url||'').hostname!=='oaeihtxvtljnpzuxqtvc.supabase.co')throw Error('API_CHECK_PROJECT_MISMATCH');
@@ -16,6 +16,10 @@ const date=z.enum(['2026-12-05','2026-12-06']).parse(process.env.DD_SELECTION_CH
 const roundId=z.uuid().parse(process.env.DD_SELECTION_API_ROUND),store=documentStore();
 const [round,release]=await Promise.all([store.get<NewsRound>(newsRoundKey(roundId)),store.get<WebRelease>(WEB_PREFIX+'release:'+publishedDate)]);
 if(!round||round.status!=='ready'||round.issueDate!==date||!release)throw Error('API_CHECK_READY_DATA_REQUIRED');
+const [baseline,dayUsage]=await Promise.all([store.get<WebJob>(WEB_PREFIX+'job:'+release.jobId,['usage','learningVersion']),store.get<{calls:number;tokens:number;spent:number}>(WEB_PREFIX+'usage:'+date)]);
+const configured=(name:string,fallback:number)=>Number(process.env[name])>0?Number(process.env[name]):fallback;
+const projectedTokens=(baseline?.usage.inputTokens??0)+(baseline?.usage.outputTokens??0)+round.usage.inputTokens+round.usage.outputTokens;
+console.log('SELECTION_PUBLISH_BUDGET_CHECK '+JSON.stringify({date,publishedDate,baselineUsage:baseline?.usage,baselineLearningVersion:baseline?.learningVersion??null,selectionSettledUsage:round.usage,configured:{calls:configured('MAX_MODEL_CALLS',100),tokens:configured('MAX_MODEL_TOKENS',200000),usd:configured('DAILY_BUDGET_USD',2)},currentDay:dayUsage?{calls:dayUsage.calls,tokens:dayUsage.tokens,spent:dayUsage.spent}:null,historicalBaselinePlusSelectionTokens:projectedTokens,remainingAtHistoricalBaseline:configured('MAX_MODEL_TOKENS',200000)-projectedTokens,projectionIsNotFutureUsageGuarantee:true}));
 const fingerprint=async()=>createHash('sha256').update(JSON.stringify(await Promise.all([store.get(newsPlanKey(date)),store.get(WEB_PREFIX+'release:'+date),store.get(newsPlanKey(publishedDate)),store.get(WEB_PREFIX+'release:'+publishedDate),store.get(WEB_PREFIX+'job:'+release.jobId)]))).digest('hex');
 const before=await fingerprint(),roundBefore=JSON.stringify(round);
 const base='http://127.0.0.1:4352';
