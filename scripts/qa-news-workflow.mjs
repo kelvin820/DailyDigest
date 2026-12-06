@@ -100,6 +100,7 @@ try{
  browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});context=await browser.newContext({viewport:{width:1440,height:1000}});const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
  assert.equal((await fetch(origin+'/api/internal/pdf',{method:'POST',body:'{}'})).status,401);assert.equal((await fetch(origin+'/api/editorial/news')).status,401);assert.equal((await fetch(origin+'/api/cron/daily')).status,401);
  await page.goto(origin+'/editor');await page.getByLabel('管理密碼',{exact:true}).fill('synthetic-news-editor-password-for-qa');await page.getByRole('button',{name:'解鎖',exact:true}).click();
+ await page.getByRole('button',{name:'更新 shortlist',exact:true}).click();
  await page.locator('.news-story').nth(9).waitFor({timeout:120000});assert.equal(await page.locator('.news-story').count(),10);assert.equal(counts.select,9);
  await page.getByRole('button',{name:'LLM 幫我選四篇'}).click();await page.getByText('四篇選題已儲存，可立即生成。',{exact:true}).waitFor();
  const check=page.locator('.news-story input').first();await check.click();await page.getByText('選擇已儲存；未選滿四篇時，排程由 LLM 自動選題。',{exact:true}).waitFor();assert.equal(await check.isChecked(),false);await check.click();await page.getByText('四篇選題已儲存，可立即生成。',{exact:true}).waitFor();assert.equal(await check.isChecked(),true);

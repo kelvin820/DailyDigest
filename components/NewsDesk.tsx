@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
 import {editorialFetch} from './EditorGate';
@@ -8,7 +8,6 @@ const roleLabels={current:'今天只讀一則，先知道這件事',discovery:'�
 type Board={settings:NewsSettings;round:NewsRound|null;plan:NewsPlan|null;published:boolean;progress:{id:string;status:string;error:string|null;facts:number;articles:number;imagesDone:number;imagesFailed:number;pdfs:number;lastEvent?:string}|null;sources:{id:string;name:string;categories:readonly string[]}[];topics:Record<NewsCategory,string>};
 export function NewsDesk({today}:{today:string}){
  const router=useRouter(),[board,setBoard]=useState<Board|null>(null),[settings,setSettings]=useState<NewsSettings|null>(null),[ids,setIds]=useState<string[]>([]),[busy,setBusy]=useState(''),[error,setError]=useState(''),[message,setMessage]=useState('');
- const autoRefresh=useRef(false),refreshId=useRef(crypto.randomUUID());
  const [reasons,setReasons]=useState<Record<string,string>>({});
  const [previewRound,setPreviewRound]=useState<NewsRound|null>(null);
  const [diagnostics,setDiagnostics]=useState<NewsRound[]|null>(null);
@@ -20,7 +19,7 @@ export function NewsDesk({today}:{today:string}){
   try{if(persist)await request({action:'settings',settings:current});const d=await request({action:'refresh',issueDate:today,id});await load();if(d.round.status!=='ready')setMessage('正在整理候選故事，請稍後更新。');}
   catch(e){setError((e as Error).message);}finally{setBusy('');}
  },[request,today,load]);
- useEffect(()=>{let active=true;load().then(d=>{if(active&&!autoRefresh.current&&(!d.round||Date.now()-Date.parse(d.round.createdAt)>30*60000)&&!d.plan?.jobId&&d.plan?.selectedIds.length!==4){autoRefresh.current=true;void refresh(d.settings,refreshId.current,false);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[load,refresh]);
+ useEffect(()=>{let active=true;load().catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[load]);
  useEffect(()=>{if(!locked)return;let active=true;const timer=setInterval(()=>{editorialFetch('/api/editorial/news?date='+today).then(d=>{if(active)setBoard(d as Board);}).catch(()=>{});},10000);return()=>{active=false;clearInterval(timer);};},[locked,today]);
  async function choose(next:string[],by:'manual'|'llm'='manual'){
   if(!board?.round)return;setBusy('正在儲存選題…');setError('');
