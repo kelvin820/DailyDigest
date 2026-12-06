@@ -1,6 +1,6 @@
 # Daily Digest 選題與頭條雷達交接
 
-交付狀態（2026-12-06）：應用程式 `ebc9e72` 已在獨立 Production 設定部署 Ready，正式網域未切換。最終驗收網址：https://daily-digest-2u40qaukx-ckm13.vercel.app/editor 。完整驗證與備份見文件末段。
+最新狀態（2026-12-06）：使用者明確批准後，已將整合 main `99b1100` 的 `d4ca8d9` 驗收部署切換至 https://daily-digest-wine-two.vercel.app ，並同步 GitHub main。Production SELECTOR_MODEL 已對齊 `nvidia/nemotron-3-ultra-550b-a55b`，未增加預算。保留分享、每週單字與兩個 Cron。下方先前「尚未切換」敘述是歷史驗收紀錄，以本段及文末最新發布紀錄為準。
 
 更新：2026-12-06。工作分支 `codex/story-selection-integration`。這批修改來源池、正文選題、跨媒體事件關注度、編輯室候選與診斷；保留三種程度、十二張 AI 插畫、六份 PDF、09:00 選題／12:00 發布及已核准 PDF 模板。
 
@@ -138,3 +138,15 @@ round `55fcc420-27a0-41aa-8c36-cebbb6020161` 的原始真實選題在 `6a45a9d` 
 ### 正式發布預算預檢
 
 只讀比對既有 12/05 已發布 job：36 份已結算回覆、input 64,230／output 9,869 tokens；加新選題輪次後為 151,850 tokens，低於現有每日 200,000，餘 48,150。當日普通帳本尚無用量；呼叫上限 100、USD 上限 2 均未修改。歷史基線沒有 learningVersion，故不能將此相加當作包含新版測驗、重試與未知用量的未來保證；上線仍需觀察實際帳本。此預檢不新增模型請求或生成刊物，helper 只有伺服器建置執行，沒有新增公開診斷端點。證據在備份 verification/budget-preflight.log。
+
+## 使用者批准後的正式發布（12/06）
+
+正式域名已依使用者「批准」切換。先整合當時最新 `origin/main` 的 `99b1100`，保留分享控制、分享圖、每週單字 PDF 與獨立詞表 Cron；`d4ca8d9` 在部署 `daily-digest-m7gqfsqyx-ckm13.vercel.app` 完成 185 項測試、真實管理 API／既有 PDF 雜湊驗證與合成自動出刊後 promote。全域 Production SELECTOR_MODEL 已更新為測試過的 Ultra，未改其他供應商金鑰或預算；雲端檢查 selectorMatchesApproved=true。
+
+當日稿件另查明五份測驗的 glossary 錯配，修正提交 `3278183`，部署 `daily-digest-udxsbfrid-ckm13.vercel.app` 已 promote 至正式域名。188 項測試、型別、修改範圍 lint 通過；相同建置的故障注入測試先破壞最終生詞題，再只修題、獨立複核、自動發布、確認紙本成品原值不變。分享與詞表完整 API／Workflow 亦通過。沒有降低原本發布檢查。詳見 INCIDENT_2026-12-06_QUIZ_PUBLICATION.md。
+
+正式網站讀取驗證：首頁 200、12/05 三程度各四篇 200、每週單字索引 200、未登入詞表 Cron 401；這輪 HTTP 約 0.3–0.9 秒，不是全瀏覽器效能保證。既有六份兩頁 PDF 在雲端下載後 SHA-256 均與原資料相同。瀏覽器視覺驗收仍未補做，沒有宣稱測過真實連續七天。
+
+原本的每日09:00／12:00設置維持，舊睡眠中的 Workflow 不假設會自動升版；今天使用既有 resume-daily 管理員入口接續原 job，由新版檢查與修復後發布，不重新選題。恢復請求與 paper fingerprint 證據在 `.runtime/approved-recovery-build.log`。最終結果見事故文件。
+
+12/06 14:46 已實際恢復 scheduled_auto 發布；正式三程度十二篇、三十六題與六份兩頁 PDF 均下載成功。五份測驗各修復一次，增加十份已結算回覆；原文章、圖片與草稿 PDF 指紋一致。完整源碼、全部 Git 歷史與發布證據的更新備份位於根目錄 `output/backups/2026-12-06-production-release/`，保留先前驗收備份。
