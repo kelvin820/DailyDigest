@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {readerReviewGuard} from '../../../../lib/reader/editor-page';
 import {notFound} from 'next/navigation';
 import {readingMode} from '../../../../lib/reader/mode.mjs';
 import {pageMember} from '../../../../lib/auth/server';
@@ -8,6 +9,7 @@ import {packetById} from '../../../../lib/publications/catalog';
 import {BenchmarkReview} from '../../../../components/BenchmarkReview';
 export const dynamic='force-dynamic';
 export default async function BenchmarkPage({params}:{params:Promise<{id:string}>}){
+ await readerReviewGuard();
  if(readingMode()==='published')await pageMember(true);
  const {id}=await params,report=benchmarkById(id);if(!report)notFound();
  let previous:BenchmarkDraft[]|undefined;

@@ -1,3 +1,12 @@
-export const dynamic="force-dynamic";
-import {redirect} from "next/navigation";import {readingMode} from "../../lib/reader/mode.mjs";
-import {login} from "./actions";export default async function Login({searchParams}:{searchParams:Promise<{message?:string}>}){if(readingMode()!=="published")redirect("/");return <main className="panel"><h1>Welcome to DayDay.</h1><p>僅供受邀管理者使用。</p><form action={login}><label>Email<input type="email" name="email" required autoComplete="email"/></label><label>密碼<input type="password" name="password" required autoComplete="current-password"/></label><button type="submit">登入</button></form><p role="status">{(await searchParams).message}</p></main>}
+import Link from 'next/link';
+import {login} from './actions';
+import {accountsEnabled} from '../../lib/auth/config';
+export const dynamic='force-dynamic';
+export default async function Login({searchParams}:{searchParams:Promise<{message?:string;sent?:string;next?:string}>}){
+ const p=await searchParams;
+ return <main className="panel account-room"><Link href="/">← 返回閱讀</Link><h1>登入 DayDay</h1><p>首次登入會建立免費帳號。免設密碼，透過電子郵件連結登入。</p>
+ <p>免費帳號可閱讀最近 7 天的期刊，並同步閱讀紀錄、收藏單字與測驗進度。</p>
+ {!accountsEnabled()?<p>帳號功能正在準備，稍後開放。</p>:p.sent?<p role="status">登入信已寄出，請檢查收件匣與垃圾郵件。請在這個瀏覽器開啟連結；連結只可使用一次。</p>:
+ <form action={login}><label>電子郵件<input type="email" name="email" required autoComplete="email" maxLength={254}/></label><input type="hidden" name="next" value={p.next||'/account'}/><label className="login-trap" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off"/></label><button type="submit">寄送登入連結</button></form>}
+ {p.message&&<p role="status">{p.message}</p>}<p><Link href="/">繼續以訪客閱讀最新一期 →</Link></p></main>;
+}

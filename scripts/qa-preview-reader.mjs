@@ -55,9 +55,7 @@ try {
   await page.getByRole('button',{name:'讀完了 ○'}).first().click();
   await page.waitForFunction(()=>document.querySelector('progress')?.value===1);
   await page.reload();await page.waitForFunction(()=>document.querySelector('progress')?.value===1);
-  await page.getByLabel('本機讀者',{exact:true}).selectOption('reader-2');
-  await page.waitForFunction(()=>document.querySelector('progress')?.value===0);
-  await page.getByLabel('本機讀者',{exact:true}).selectOption('reader-1');
+  assert.equal(await page.getByLabel('本機讀者',{exact:true}).count(),0);
   await page.waitForFunction(()=>document.querySelector('progress')?.value===1);
   while(await page.getByRole('button',{name:'讀完了 ○'}).count())await page.getByRole('button',{name:'讀完了 ○'}).first().click();
   await page.waitForFunction(()=>document.querySelector('progress')?.value===4);

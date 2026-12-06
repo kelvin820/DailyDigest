@@ -1,4 +1,5 @@
 import {readingMode} from '../../../lib/reader/mode.mjs';
+import {readerReviewGuard} from '../../../lib/reader/editor-page';
 import {pageMember} from '../../../lib/auth/server';
 import Link from 'next/link';
 import {notFound} from 'next/navigation';
@@ -8,6 +9,7 @@ import {PacketRelease} from '../../../components/PacketRelease';
 import {ReviewEdition} from '../../../components/ReviewEdition';
 export const dynamic='force-dynamic';
 export default async function Review({params}:{params:Promise<{id:string}>}){
+ await readerReviewGuard();
  if(readingMode()==='published')await pageMember(true);
  const {id}=await params,packet=packetById(id);if(!packet)notFound();
  const release=publicationCatalog.releases.find(r=>r.packetId===id),ready=packetCanRelease(packet);

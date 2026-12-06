@@ -6,12 +6,12 @@ import {containsTerm, sentences} from '../content/core.mjs';
 const daySchema=z.iso.date();
 const categorySchema=z.enum(['world','business','technology','culture','nature','science']);
 const editionSchema=z.enum(['elementary','junior','senior']);
-const readSchema=z.object({issueDate:daySchema,storyId:z.string().min(1),category:categorySchema,
+export const readSchema=z.object({issueDate:daySchema,storyId:z.string().min(1),category:categorySchema,
   edition:editionSchema,readAt:z.iso.datetime(),localDate:daySchema});
-const cardSchema=z.object({id:z.string().min(1),term:z.string().min(1),definitionEn:z.string().min(1),
+export const cardSchema=z.object({id:z.string().min(1),term:z.string().min(1),definitionEn:z.string().min(1),
   definitionZh:z.string().min(1),storyDate:daySchema,storyId:z.string().min(1),edition:editionSchema,
   headline:z.string(),example:z.string(),addedAt:z.iso.datetime(),box:z.union([z.literal(1),z.literal(2),z.literal(3)]),nextReview:daySchema});
-const sessionSchema=z.object({queue:z.array(z.string()).max(10),done:z.array(z.string()).max(10)});
+export const sessionSchema=z.object({queue:z.array(z.string()).max(10),done:z.array(z.string()).max(10)});
 export type ReadingActivity=z.infer<typeof readSchema>;
 export type VocabCard=z.infer<typeof cardSchema>;
 export type LearningState={version:1;reads:ReadingActivity[];days:string[];completions:Record<string,string>;

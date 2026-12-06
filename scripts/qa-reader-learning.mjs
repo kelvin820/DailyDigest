@@ -16,7 +16,7 @@ try{
  assert.equal(issue.articles.length,4);const key='dd:learning:v1:preview:reader-1',day=localDay();
  const stories=['science','culture','technology','world','nature','business'].flatMap(category=>[1,2,3].map(n=>({issueDate:shiftDay(issue.issueDate,-n),storyId:category+'-'+n,headline:category+' recommended story '+n,category})));
  await page.route('**/api/reader/library?*',route=>route.fulfill({json:{stories}}));
- await page.goto(origin+'/?edition=elementary');await page.getByLabel('本機讀者',{exact:true}).waitFor();
+ await page.goto(origin+'/?edition=elementary');await page.locator('.progress-row').waitFor();
  await page.evaluate(({date,id,key,days})=>{
   localStorage.clear();localStorage.setItem(`dd:preview:reader-1:${date}:junior:${id}`,'read');
   localStorage.setItem(key,JSON.stringify({version:1,reads:[],days,completions:{},cards:[],reviews:{}}));
@@ -29,9 +29,8 @@ try{
  await page.getByRole('button',{name:'收藏 '+issue.articles[0].vocabulary[0].term,exact:true}).click();
  assert.match(await page.locator('.learning-heading').textContent(),/1 個收藏/);
  assert.match(await page.locator('.review-start').textContent(),/新收藏從明天/);
- await page.getByLabel('本機讀者',{exact:true}).selectOption('reader-2');
- await page.waitForFunction(()=>document.querySelector('progress')?.value===0);assert.match(await page.locator('.learning-heading').textContent(),/0 個收藏/);
- await page.getByLabel('本機讀者',{exact:true}).selectOption('reader-1');await page.waitForFunction(()=>document.querySelector('progress')?.value===2);
+ assert.equal(await page.getByLabel('本機讀者',{exact:true}).count(),0,'One guest reader; the old multi-reader selector is removed');
+ await page.waitForFunction(()=>document.querySelector('progress')?.value===2);
  while(await page.getByRole('button',{name:'讀完了 ○',exact:true}).count())await page.getByRole('button',{name:'讀完了 ○',exact:true}).first().click();
  await page.locator('.reading-complete').waitFor();const completed=await page.locator('.reading-complete time').getAttribute('datetime');assert.ok(completed);
  await page.reload();await page.waitForFunction(()=>document.querySelector('progress')?.value===4);assert.equal(await page.locator('.reading-complete time').getAttribute('datetime'),completed);

@@ -9,11 +9,13 @@ import {PREVIEW_DATE,previewIssue} from '../../../../../lib/reader/preview';
 import {json,apiError} from '../../../../../lib/api';
 import {validDate} from '../../../../../lib/content/metrics';
 import {webReleases} from '../../../../../lib/editorial/web-public';
+import {requireIssueAccess} from '../../../../../lib/reader/access';
 
 export async function GET(req:Request,{params}:{params:Promise<{date:string}>}) {
   try {
     const {date}=await params;
     if(!validDate(date))return json({error:'INVALID_DATE'},400);
+    await requireIssueAccess(date);
     const u=new URL(req.url),edition=editionOf(u.searchParams.get('edition'));
     const mode=u.searchParams.get('mode')==='ink'?'ink':'color';
     if(readingMode()==='public'){

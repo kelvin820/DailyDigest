@@ -1,0 +1,101 @@
+// Isolated Next.js/browser/Auth API integration. No external email or production database.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {spawn} from 'node:child_process';
+import {randomUUID,createHmac} from 'node:crypto';
+import {readFile,writeFile,mkdir,rm} from 'node:fs/promises';
+import {chromium} from 'playwright';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fixtureQuestions} from '../tests/helpers/quizzes.mjs';
+import {createHash} from 'node:crypto';
+const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const shift=n=>{const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+const template=JSON.parse(await readFile('content/publications/catalog.json','utf8')).releases.at(-1);
+const ids={alice:randomUUID(),bob:randomUUID(),paid:randomUUID(),expired:randomUUID()},records=new Map(),releases=new Map(),emails=[];
+for(const day of [today,shift(-6),shift(-7)]){
+ const r={...structuredClone(template),version:1,issueDate:day,jobId:randomUUID(),approvalMethod:'scheduled_auto'};
+ r.editions=r.editions.map(e=>({...e,issueDate:day,reviewCopy:false,publishedAt:today+'T04:00:00Z'}));
+ r.quizzes=Object.fromEntries(r.editions.flatMap(e=>e.articles.map(a=>[e.edition+':'+a.storyId,{version:'quiz-v1',sourceHash:createHash('sha256').update(JSON.stringify([a.headline,a.bodyParagraphs,a.vocabulary])).digest('hex'),questions:fixtureQuestions(a),review:{status:'pass',by:'model',issues:[]}}])));
+ releases.set('dayday:web:v1:release:'+day,r);
+}
+const user=id=>({id,aud:'authenticated',role:'authenticated',email:Object.entries(ids).find(([,v])=>v===id)?.[0]+'@example.test',app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z'});
+const jwt=id=>{const p=Buffer.from(JSON.stringify({sub:id,aud:'authenticated',role:'authenticated',exp:Math.floor(Date.now()/1000)+3600,iat:Math.floor(Date.now()/1000)})).toString('base64url'),s='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.'+p;return s+'.'+createHmac('sha256','synthetic').update(s).digest('base64url');};
+const session=id=>({access_token:jwt(id),refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(id)});
+const json=(res,data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+const service=createServer(async(req,res)=>{try{
+ const url=new URL(req.url,'http://localhost'),parts=[];for await(const part of req)parts.push(part);const text=Buffer.concat(parts).toString();
+ if(url.pathname==='/auth/v1/user'){try{const id=JSON.parse(Buffer.from(req.headers.authorization.split(' ')[1].split('.')[1],'base64url')).sub;return json(res,user(id));}catch(e){console.log('synthetic auth error',e.message);return json(res,{message:'invalid'},401);}}
+ if(url.pathname==='/auth/v1/otp'){emails.push({body:JSON.parse(text),redirect:url.searchParams.get('redirect_to')});return json(res,{});}
+ if(url.pathname==='/auth/v1/token')return json(res,session(ids.alice));
+ if(url.pathname==='/auth/v1/logout'){res.writeHead(204);return res.end();}
+ if(url.pathname==='/rest/v1/site_members')return json(res,null);
+ if(url.pathname==='/rest/v1/reader_entitlements'){const id=url.searchParams.get('user_id')?.slice(3);return json(res,id===ids.paid?{plan:'paid',status:'active',paid_until:null}:id===ids.expired?{plan:'paid',status:'active',paid_until:'2020-01-01T00:00:00Z'}:null);}
+ if(url.pathname==='/rest/v1/app_settings'){
+ const key=url.searchParams.get('key'),select=url.searchParams.get('select'),found=[...releases].filter(([k])=>!key||key.startsWith('eq.')&&k===key.slice(3)||key.startsWith('like.')&&k.startsWith(key.slice(5,-1))).map(([,v])=>!select||select==='value'?{value:v}:Object.fromEntries(select.split(',').map(field=>{const [alias,path]=field.split(':');return [alias,v[path.split('->')[1]]??null];})));
+ return json(res,req.headers.accept?.includes('object+json')?found[0]??null:found);
+ }
+ if(url.pathname==='/rest/v1/reader_records'){
+ const id=url.searchParams.get('user_id')?.slice(3),data=[...records.values()].filter(r=>r.user_id===id).sort((a,b)=>a.record_key.localeCompare(b.record_key));return json(res,data);
+ }
+ if(url.pathname==='/rest/v1/rpc/reader_sync_apply'){
+ const {owner_id,operations}=JSON.parse(text);for(const o of operations){const key=owner_id+':'+o.key,old=records.get(key);if(!old||o.changed_at>old.changed_at||o.changed_at===old.changed_at&&o.op_id>old.op_id)records.set(key,{user_id:owner_id,record_key:o.key,value:o.value,changed_at:o.changed_at,op_id:o.op_id});}
+ return json(res,null);
+ }
+ return json(res,{message:'not found: '+url.pathname},404);
+ }catch(e){json(res,{message:e.message},500);}});
+await new Promise(r=>service.listen(0,'127.0.0.1',r));const dbOrigin='http://127.0.0.1:'+service.address().port,origin='http://127.0.0.1:4351';
+const anon=Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from('{"role":"anon"}').toString('base64url')+'.synthetic';
+const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:'true',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',VERCEL:''},stdio:['ignore','pipe','pipe']});
+let logs='',browser;app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
+await mkdir('output/accounts-qa',{recursive:true});
+try{
+ for(let i=0;;i++){try{if((await fetch(origin+'/login')).ok)break;}catch{}if(i>120)throw Error('APP_START_FAILED '+logs);await delay(250);}
+ browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+ const contexts=[],errors=[];async function context(id){const c=await browser.newContext({viewport:{width:1280,height:960}});contexts.push(c);if(id)await c.addCookies([{name:'sb-127-auth-token',value:'base64-'+Buffer.from(JSON.stringify(session(id))).toString('base64url'),url:origin,sameSite:'Lax'}]);return c;}
+ const guest=await context(),free=await context(ids.alice),paid=await context(ids.paid),expired=await context(ids.expired);
+ for(const [c,recent,old]of [[guest,401,401],[free,200,403],[paid,200,200],[expired,200,403]]){
+ assert.equal((await c.request.get(origin+'/api/issues/'+today)).status(),200);
+ assert.equal((await c.request.get(origin+'/api/issues/'+shift(-6))).status(),recent);
+ assert.equal((await c.request.get(origin+'/api/issues/'+shift(-7))).status(),old);
+ assert.equal((await c.request.get(origin+'/api/issues/2026-11-19/pdf?edition=elementary')).status(),old===200?200:old);
+ }
+ const pdf=Object.values(template.pdfPaths)[0];assert.equal((await guest.request.get(origin+pdf)).status(),401);
+ const forbidden=await free.request.post(origin+'/api/reader/sync',{headers:{origin},data:{ownerId:ids.bob,operations:[]}});assert.equal(forbidden.status(),403);
+ assert.equal((await free.request.post(origin+'/api/reader/sync',{data:{ownerId:ids.alice,operations:[]}})).status(),403);
+ const bad=await free.request.post(origin+'/api/reader/sync',{headers:{origin},data:{ownerId:ids.alice,operations:[{key:'plan',value:'paid',changed_at:new Date().toISOString(),op_id:randomUUID()}]}});assert.equal(bad.status(),422);
+ const page=await free.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/?edition=elementary');await page.getByText(/已同步到帳號/).waitFor();
+ assert.equal(await page.getByLabel('本機讀者',{exact:true}).count(),0);
+ await page.getByRole('button',{name:'讀完了 ○',exact:true}).first().click();
+ await page.locator('.vocab-save button').first().click();
+ const quiz=page.locator('.reading-quiz').first();await quiz.locator('summary').first().click();
+ for(let i=0;i<3;i++)await quiz.locator('.quiz-question').nth(i).locator('.quiz-options button').nth(i).click();
+ for(let i=0;i<40&&!([...records.values()].some(r=>r.user_id===ids.alice&&r.record_key.startsWith('card:')));i++)await delay(250);
+ assert.ok([...records.values()].some(r=>r.user_id===ids.alice&&r.record_key.startsWith('card:')));
+ const second=await context(ids.alice),p2=await second.newPage();await p2.goto(origin+'/?edition=elementary');await p2.waitForFunction(()=>document.querySelector('progress')?.value===1);await p2.getByText(/1 個收藏/).waitFor();
+ await p2.locator('.reading-quiz').first().locator('summary').first().click();await p2.getByText(/本篇測驗 3／3/).waitFor();
+ await p2.locator('.vocab-save button[aria-pressed="true"]').first().click();
+ for(let i=0;i<40&&!([...records.values()].some(r=>r.user_id===ids.alice&&r.record_key.startsWith('card:')&&r.value===null));i++)await delay(250);
+ await page.reload();await page.getByText(/0 個收藏/).waitFor();await page.waitForFunction(()=>document.querySelector('progress')?.value===1);
+ let offline=true;await page.route('**/api/reader/sync',route=>offline?route.abort():route.continue());
+ await page.getByRole('button',{name:'讀完了 ○',exact:true}).first().click();await delay(1800);
+ await p2.getByRole('button',{name:'讀完了 ○',exact:true}).last().click();await delay(1800);
+ offline=false;await page.evaluate(()=>window.dispatchEvent(new Event('online')));await page.waitForFunction(()=>document.querySelector('progress')?.value===3);
+ const bob=await context(ids.bob),pb=await bob.newPage();await pb.goto(origin+'/?edition=elementary');await pb.getByText(/已同步到帳號/).waitFor();assert.equal(await pb.locator('progress').getAttribute('value'),'0');
+ const auth=await context(),login=await auth.newPage();
+ await login.goto(origin+'/?edition=elementary');await login.locator('.article').nth(2).getByRole('button',{name:'讀完了 ○',exact:true}).click();
+ await login.goto(origin+'/login');await login.getByLabel('電子郵件',{exact:true}).fill('alice@example.test');await login.getByRole('button',{name:'寄送登入連結'}).click();await login.getByText(/登入信已寄出/).waitFor();assert.equal(emails.length,1);assert.ok(emails[0].redirect.startsWith(origin+'/auth/callback'));
+ await login.goto(origin+'/auth/callback?code=synthetic&next=%2Faccount');await login.getByRole('heading',{name:'我的 DayDay'}).waitFor();
+ assert.equal(new URL(login.url()).origin,origin,'Auth callback must retain the public site origin even when Next normalizes request.url to localhost');
+ await login.getByText('alice@example.test',{exact:true}).waitFor();
+ assert.equal((await auth.cookies()).find(c=>c.name==='sb-127-auth-token').httpOnly,true);
+ await login.getByText(/已同步到帳號/).waitFor();
+ assert.equal([...records.values()].filter(r=>r.user_id===ids.alice&&r.record_key.startsWith('read:')&&r.value).length,3,'Guest history must not be silently imported');
+ await login.getByRole('button',{name:'匯入這個瀏覽器的閱讀紀錄',exact:true}).click();
+ for(let i=0;i<40&&[...records.values()].filter(r=>r.user_id===ids.alice&&r.record_key.startsWith('read:')&&r.value).length!==4;i++)await delay(250);
+ assert.equal([...records.values()].filter(r=>r.user_id===ids.alice&&r.record_key.startsWith('read:')&&r.value).length,4);
+ await login.getByRole('region',{name:'最近瀏覽'}).getByRole('link').first().waitFor();
+ await login.getByRole('button',{name:'登出這個裝置'}).click();await login.waitForURL(origin+'/');assert.equal((await auth.request.get(origin+'/api/reader/sync')).status(),401);
+ await page.screenshot({path:'output/accounts-qa/reader.png',fullPage:false});await pb.goto(origin+'/account');await pb.screenshot({path:'output/accounts-qa/account.png',fullPage:false});
+ assert.deepEqual(errors,[]);await rm('output/accounts-qa/failure.txt',{force:true});await writeFile('output/accounts-qa/report.json',JSON.stringify({passed:true,checks:['guest/free/paid/expired access','direct PDF protected','owner binding and CSRF','reject self-upgrade','one guest reader','two-device reads, vocabulary and quizzes','deletion tombstones','offline merge','account isolation','email PKCE callback and HTTP-only session','explicit guest import after successful cloud pull','recent browsing history','logout'],externalEmails:0,productionWrites:0},null,2));console.log('Account browser/API checks passed');
+}catch(e){await writeFile('output/accounts-qa/failure.txt',String(e.stack));throw e;}
+finally{if(browser)await browser.close();app.kill();service.closeAllConnections();await new Promise(r=>service.close(r));await writeFile('output/accounts-qa/app.log',logs);}

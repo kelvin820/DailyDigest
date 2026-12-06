@@ -10,7 +10,7 @@
 
 ## 本機資料
 
-舊 key `dd:<scope>:<reader>:<issueDate>:<edition>:<storyId>`、`dd-edition:<scope>`、`dd-profile:<scope>` 保留。讀者切換使用原來 reader-1/2/3。
+舊 key `dd:<scope>:<reader>:<issueDate>:<edition>:<storyId>`、`dd-edition:<scope>`、`dd-profile:<scope>` 保留。帳號版移除三讀者切換，只顯示原本選定的一位本機讀者；帳號使用獨立 UUID 範圍，匯入本機紀錄需本人按鈕確認。新規格見 [帳號交接](READER_ACCOUNTS.md)。
 
 新增單一、具版本的 `dd:learning:v1:<scope>:<reader>` JSON 文件，原子保存 `{version:1,reads,days,completions,cards,reviews}`。把這些欄位放在同一份文件可避免收藏／複習改了兩個 key 卻只成功其中一個；所有資料依讀者與 scope 分開。
 

@@ -13,10 +13,11 @@ import {ReadingQuiz,useReadingQuizzes,WeeklyQuizScore} from './ReadingQuiz';
 import {ArticleSpeech,useArticleSpeech} from './ArticleSpeech';
 import {ArticleShare,CompletionShare} from './ArticleShare';
 import {streak} from '../lib/reader/learning';
+import {AccountSync} from './AccountSync';
 
 export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scope:string;currentDate:string;storyId?:string}){
   const router=useRouter(),progress=useReadingProgress(issue,scope),today=useDeviceDay();
-  const {profile,read,changeProfile,toggle,reset,canPersist,learning,completionAt}=progress;
+  const {profile,read,toggle,reset,canPersist,learning,completionAt}=progress;
   const quizzes=useReadingQuizzes(issue),speech=useArticleSpeech(issue.issueDate+':'+issue.edition+':'+(storyId??'')+':'+profile);
   const conf=editions[issue.edition],count=issue.articles.length,cn=count===4?'四':'八';
   const firstUnread=issue.articles.find(a=>!read.includes(a.storyId));
@@ -44,7 +45,8 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <section className="reading-tools" aria-label="閱讀設定"><div className="edition-picker">{editionKeys.map(e=><button key={e} aria-pressed={issue.edition===e} onClick={()=>changeEdition(e)}><span>{editions[e].label}</span><small>{e===issue.edition?issue.targetCefr:editions[e].cefr}</small></button>)}</div>
       <div className="downloads"><a className="print-current" href={'/api/issues/'+issue.issueDate+'/pdf?edition='+issue.edition+'&mode=color'}><ArrowDownToLine size={16}/> 列印本期 · 彩色 PDF</a><a href={'/api/issues/'+issue.issueDate+'/pdf?edition='+issue.edition+'&mode=ink'}>省墨版 ↗</a></div>
     </section>
-    <div className="progress-row"><label>本機讀者 <select aria-label="本機讀者" value={profile} onChange={e=>changeProfile(e.target.value)}><option value="reader-1">讀者 1</option><option value="reader-2">讀者 2</option><option value="reader-3">讀者 3</option></select></label><span><BookOpen size={15}/> 已讀 {read.length} / {count}</span><progress max={count} value={read.length} aria-label="已讀篇數"/><button onClick={reset}>重置</button></div>
+    <AccountSync scope={scope} view={issue.reviewCopy||issue.isDemo?undefined:{issueDate:issue.issueDate,edition:issue.edition,storyId:storyId??null}}/>
+    <div className="progress-row"><span>{scope.startsWith('account:')?'帳號讀者':'本機讀者'}</span><span><BookOpen size={15}/> 已讀 {read.length} / {count}</span><progress max={count} value={read.length} aria-label="已讀篇數"/><button onClick={reset}>重置</button></div>
     <ReadingStatus state={learning} today={today} complete={read.length===count} completionAt={completionAt} currentIssue={issue.issueDate===today} count={count} remaining={count-read.length} continueHref={continueHref}/>
     {today===issue.issueDate&&read.length===count&&!issue.reviewCopy&&!issue.isDemo&&<CompletionShare date={issue.issueDate} edition={issue.edition} count={count} streak={streak(learning.days,today).count}/>}
     {storyId&&<Link className="back" href={'/issues/'+issue.issueDate+'?edition='+issue.edition}>← 返回本期{cn}則</Link>}
@@ -57,6 +59,6 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <div className="end-note"><span>✦</span><h2>{read.length===count?'今天的'+cn+'則，讀完了！':'A little reading. A wider world.'}</h2><p>{read.length===count?'辛苦了，留一點好奇心給明天。':'每天一點英文，認識更大的世界。'}</p></div>
     <VocabularyNotebook key={scope+':'+profile} state={learning} today={today} onBegin={progress.beginReview} onAnswer={progress.answerReview} onRemove={progress.removeWord}/>
     <WeeklyReading state={learning} today={today} issueDate={issue.issueDate} edition={issue.edition}><WeeklyQuizScore scope={scope} profile={profile} today={today}/></WeeklyReading>
-    <footer className="publisher-footer"><BrandLogo/><span>{canPersist?'閱讀紀錄儲存在此裝置':'瀏覽器未允許儲存，重整後可能清除閱讀紀錄'}</span></footer>
+    <footer className="publisher-footer"><BrandLogo/><span>{canPersist?(scope.startsWith('account:')?'閱讀紀錄在此裝置暫存，連線後同步到帳號':'閱讀紀錄儲存在此瀏覽器'):'瀏覽器未允許儲存，重整後可能清除閱讀紀錄'}</span></footer>
   </main>;
 }
