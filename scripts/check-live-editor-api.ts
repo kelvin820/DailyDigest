@@ -7,7 +7,7 @@ import {resolve} from 'node:path';
 import {PDFDocument} from 'pdf-lib';
 import {z} from 'zod';
 import {databaseConfiguration,documentStore,WEB_PREFIX} from '../lib/editorial/web-store';
-import {newsPlanKey,newsRoundKey,type NewsRound} from '../lib/editorial/news-config';
+import {newsPlanKey,newsRoundKey,getNewsSettings,type NewsRound,type NewsPlan} from '../lib/editorial/news-config';
 import type {WebRelease,WebJob} from '../lib/editorial/web-types';
 
 if(process.env.DD_SELECTION_API_TEST!=='1'||process.env.VERCEL_ENV!=='production')throw Error('EXPLICIT_SERVER_API_TEST_REQUIRED');
@@ -19,7 +19,10 @@ if(!round||round.status!=='ready'||round.issueDate!==date||!release)throw Error(
 const [baseline,dayUsage]=await Promise.all([store.get<WebJob>(WEB_PREFIX+'job:'+release.jobId,['usage','learningVersion']),store.get<{calls:number;tokens:number;spent:number}>(WEB_PREFIX+'usage:'+date)]);
 const configured=(name:string,fallback:number)=>Number(process.env[name])>0?Number(process.env[name]):fallback;
 const projectedTokens=(baseline?.usage.inputTokens??0)+(baseline?.usage.outputTokens??0)+round.usage.inputTokens+round.usage.outputTokens;
-console.log('SELECTION_PUBLISH_BUDGET_CHECK '+JSON.stringify({date,publishedDate,baselineUsage:baseline?.usage,baselineLearningVersion:baseline?.learningVersion??null,selectionSettledUsage:round.usage,configured:{calls:configured('MAX_MODEL_CALLS',100),tokens:configured('MAX_MODEL_TOKENS',200000),usd:configured('DAILY_BUDGET_USD',2)},currentDay:dayUsage?{calls:dayUsage.calls,tokens:dayUsage.tokens,spent:dayUsage.spent}:null,historicalBaselinePlusSelectionTokens:projectedTokens,remainingAtHistoricalBaseline:configured('MAX_MODEL_TOKENS',200000)-projectedTokens,projectionIsNotFutureUsageGuarantee:true}));
+console.log('SELECTION_PUBLISH_BUDGET_CHECK '+JSON.stringify({date,publishedDate,baselineUsage:baseline?.usage,baselineLearningVersion:baseline?.learningVersion??null,selectionSettledUsage:round.usage,selectorMatchesApproved:process.env.SELECTOR_MODEL?.trim()==='nvidia/nemotron-3-ultra-550b-a55b',configured:{calls:configured('MAX_MODEL_CALLS',100),tokens:configured('MAX_MODEL_TOKENS',200000),usd:configured('DAILY_BUDGET_USD',2)},currentDay:dayUsage?{calls:dayUsage.calls,tokens:dayUsage.tokens,spent:dayUsage.spent}:null,historicalBaselinePlusSelectionTokens:projectedTokens,remainingAtHistoricalBaseline:configured('MAX_MODEL_TOKENS',200000)-projectedTokens,projectionIsNotFutureUsageGuarantee:true}));
+const [todayPlan,todayRelease,settings]=await Promise.all([store.get<NewsPlan>(newsPlanKey(date)),store.get<WebRelease>(WEB_PREFIX+'release:'+date),getNewsSettings(store)]);
+const todayJob=todayPlan?.jobId?await store.get<WebJob>(WEB_PREFIX+'job:'+todayPlan.jobId,['status','error','usage','facts','editions','pdfs','imageStates']):null;
+console.log('RELEASE_LIVE_STATE '+JSON.stringify({date,published:!!todayRelease,plan:todayPlan?{jobId:todayPlan.jobId,runId:todayPlan.runId,lockedAt:todayPlan.lockedAt,error:todayPlan.error}:null,job:todayJob?{status:todayJob.status,error:todayJob.error,usage:todayJob.usage,facts:todayJob.facts.length,articles:todayJob.editions.reduce((n,e)=>n+e.articles.length,0),pdfs:todayJob.pdfs.length,images:Object.values(todayJob.imageStates??{}).filter(s=>s==='done').length}:null,schedule:{enabled:settings.autoEnabled,selectionTime:settings.selectionTime,publishTime:settings.publishTime}}));
 const fingerprint=async()=>createHash('sha256').update(JSON.stringify(await Promise.all([store.get(newsPlanKey(date)),store.get(WEB_PREFIX+'release:'+date),store.get(newsPlanKey(publishedDate)),store.get(WEB_PREFIX+'release:'+publishedDate),store.get(WEB_PREFIX+'job:'+release.jobId)]))).digest('hex');
 const before=await fingerprint(),roundBefore=JSON.stringify(round);
 const base='http://127.0.0.1:4352';
@@ -46,6 +49,8 @@ try{
  for(const edition of ['elementary','junior','senior']){
   const published=await request('/api/issues/'+publishedDate+'?edition='+edition,200).then(r=>r.json());if(published.issue?.articles?.length!==4)throw Error('API_ISSUE_ARTICLE_COUNT');
  }
+ const weekly=await request('/api/weekly-vocabulary',200).then(r=>r.json());if(!Array.isArray(weekly.weeks))throw Error('API_WEEKLY_INDEX_INVALID');
+ await request('/api/cron/weekly-vocabulary',401);
  for(const file of release.pdfs){
   const response=await fetch(base+'/api/issues/'+publishedDate+'/pdf?edition='+file.edition+'&mode='+file.mode,{signal:AbortSignal.timeout(60000)});
   if(!response.ok||!response.headers.get('content-type')?.includes('application/pdf'))throw Error('API_PDF_DOWNLOAD_FAILED');
