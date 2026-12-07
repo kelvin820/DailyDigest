@@ -137,6 +137,21 @@ test('a real worker request switches only the interrupted NVIDIA step to configu
  assert.equal(Object.values(result.modelRoutes!)[0].model,'gemini-3.6-flash');assert.equal(result.quizzes![slot].review.by,'editor');
 });
 
+test('glossary repair updates its vocabulary question in the same call and preserves the two fact questions',async()=>{
+ const cache=new Map<string,unknown>();let writes=0,repairs=0,reviews=0;
+ const provider:TextModelProvider={cacheIdentity:'joint-glossary-fixture',async generateStructured(r){
+  const d=r.data as {fact?:typeof packet.facts[number];body?:string;glossaryRepair?:boolean;article?:typeof article;quiz?:Question[]};
+  if(d.glossaryRepair){repairs++;const a=packet.editions.flatMap(e=>e.articles).find(a=>a.bodyParagraphs.join(' ')===d.body)!;return {data:r.schema.parse({vocabulary:a.vocabulary,vocabularyQuestion:fixtureQuestions(a).find(q=>q.kind==='vocabulary')}),usage:{input_tokens:10,output_tokens:10}};}
+  if(r.task==='review'){reviews++;assert.equal(quizErrors(d.quiz!,d.article!).length,0);assert.deepEqual(d.quiz!.filter(q=>q.kind==='fact'),fixtureQuestions(d.article!).filter(q=>q.kind==='fact'));return {data:r.schema.parse({factual_status:'pass',level_fit:'suitable',suitability:'pass',issues:[],publish_recommendation:'pass',quiz_status:'pass',quiz_issues:[]}),usage:{input_tokens:10,output_tokens:10}};}
+  writes++;const edition=r.system.match(/Audience edition: ([a-z]+)/)![1],a=packet.editions.find(e=>e.edition===edition)!.articles.find(a=>a.storyId===d.fact!.story_id)!,quiz=fixtureQuestions(a) as Question[];quiz.find(q=>q.kind==='vocabulary')!.term='absent';
+  return {data:r.schema.parse({headline:a.headline,body_paragraphs:a.bodyParagraphs,vocabulary:a.vocabulary.map((v,i)=>({...v,term:'absent'+i})),used_claim_ids:d.fact!.claims.filter(c=>c.must_keep).map(c=>c.claim_id),omitted_optional_claim_ids:[],editorial_flags:[],quiz}),usage:{input_tokens:10,output_tokens:10}};
+ }};
+ const input={facts:packet.facts,issueDate:packet.issueDate,revision:1,provider,store:{get:async(k:string)=>cache.get(k),set:async(k:string,v:unknown)=>{cache.set(k,v);}},writerModel:'fixture',reviewerModel:'fixture',learningVersion:'quiz-v1' as const};
+ const result=await produceEditions(input);assert.equal(writes,12);assert.equal(repairs,12);assert.equal(reviews,12);
+ for(const e of result.editions)for(const a of e.articles)assert.ok(validQuiz(result.quizzes![quizSlot(e.edition,a.storyId)],a));
+ await produceEditions(input);assert.equal(writes+repairs+reviews,36);
+});
+
 test('twelve writers produce all 36 questions in existing calls; replay reuses all successful outputs',async()=>{
  let writes=0,reviews=0;const map=new Map<string,unknown>(),store={get:async(k:string)=>map.get(k),set:async(k:string,v:unknown)=>{map.set(k,v);}};
  const provider:TextModelProvider={cacheIdentity:'learning-fixture',async generateStructured(r){

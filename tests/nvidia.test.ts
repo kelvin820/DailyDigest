@@ -78,4 +78,5 @@ test('selection can request the provider native strict JSON schema without chang
  assert.deepEqual((await provider.generateStructured({task:'select',system:'Synthetic native format test',data:{},schema,model:DEFAULT_NEMOTRON_MODEL,timeoutMs:1000,maxOutputTokens:100})).data,{ok:true});
  const format=payload.response_format as {type:string;json_schema:{strict:boolean;schema:unknown}};
  assert.equal(format.type,'json_schema');assert.equal(format.json_schema.strict,true);assert.deepEqual(format.json_schema.schema,z.toJSONSchema(schema));
+ const messages=payload.messages as {content:string}[];assert.ok(!messages[0].content.includes(JSON.stringify(z.toJSONSchema(schema))),'Native schema must not also be duplicated in the system message');
 });

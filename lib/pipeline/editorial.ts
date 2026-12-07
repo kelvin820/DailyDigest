@@ -13,7 +13,7 @@ import {advisoryReviewNote} from '../editorial/readability';
 import {supportedStoryCounts} from '../../config/issue-settings.mjs';
 import {glossaryRepairSchema} from './glossary-repair';
 import {learningWriterResponseSchema,learningWriterSchema,learningReviewSchema} from '../schemas/editorial';
-import {quizWritingPrompt,quizReviewPrompt,quizSlot,type LearningQuiz,type Question} from '../learning/quiz';
+import {quizWritingPrompt,quizReviewPrompt,quizSlot,questionSchema,type LearningQuiz,type Question} from '../learning/quiz';
 import {makeQuiz} from '../learning/quiz-server';
 
 export type Store = { get: (key: string) => Promise<unknown>; set: (key: string, value: unknown) => Promise<void>; reviewedCandidates?:(storyId:string,edition:string)=>Promise<{writer:unknown;review:unknown}[]> };
@@ -92,13 +92,21 @@ export async function produceEditions({ facts, issueDate, revision, provider, st
           // repeatedly just because the writer keeps returning absent root forms.
           const candidates=[...new Set(body.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g)||[])].filter(term=>term.length>=3&&!previousLevelTerms.some(old=>learningTermKey(old)===learningTermKey(term))).slice(0,180);
           if(candidates.length<2)throw Error('VOCABULARY_CANDIDATES_MISSING');
-          const glossary=glossaryRepairSchema(body,previousLevelTerms);
-          const repaired=await cachedStep(store,`${fact.story_id}:${edition}:vocabulary:${attempt}`,
-            {body,candidates,previousLevelTerms,target:c.cefr,model:writerModel,contract:'exact-body-glossary-v1',provider:provider.cacheIdentity},
-            ()=>provider.generateStructured({task:'revise',model:writerModel,timeoutMs:45000,maxOutputTokens:700,schema:glossary,
-              system:'Repair only an English-learning glossary. Do not rewrite the article. Choose two useful, distinct learning terms from the exact allowed spellings in the supplied body. Avoid proper names and trivial function words. Choose accessible concrete terms for A1, useful process words for A2, and precise transferable vocabulary for B1. Give a short definition for the sense in this body and its Traditional Chinese meaning. Never return a missing root form or reuse previousLevelTerms. Return only the requested vocabulary object.',
-              data:{glossaryRepair:true,body,target:c.cefr,candidates,previousLevelTerms,rejectedTerms:data.vocabulary.map(v=>v.term)}}));
-          data={...data,vocabulary:glossary.parse(repaired.data).vocabulary};
+          const glossary=glossaryRepairSchema(body,previousLevelTerms,learningVersion?data.quiz:undefined);
+          const glossaryInput={body,candidates,previousLevelTerms,target:c.cefr,model:writerModel,contract:learningVersion?'exact-body-glossary-quiz-v2':'exact-body-glossary-v1',provider:provider.cacheIdentity,...(learningVersion?{quiz:data.quiz}:{})};
+          const glossaryKey=`${fact.story_id}:${edition}:vocabulary:${attempt}`;
+          const legacy=learningVersion?await store.get(glossaryKey) as {status?:string;inputHash?:string;outputHash?:string;output?:{data:unknown}}|undefined:undefined;
+          const legacyInput={body,candidates,previousLevelTerms,target:c.cefr,model:writerModel,contract:'exact-body-glossary-v1',provider:provider.cacheIdentity};
+          const reusedLegacy=legacy?.status==='success'&&legacy.inputHash===hash(legacyInput);
+          if(reusedLegacy&&legacy.outputHash!==hash(legacy.output))throw Error('CACHE_INTEGRITY_FAILED');
+          const repaired=reusedLegacy?legacy.output!:await cachedStep(store,glossaryKey,
+            glossaryInput,
+            ()=>provider.generateStructured({task:'revise',model:writerModel,timeoutMs:45000,maxOutputTokens:learningVersion?1200:700,schema:glossary,
+              system:'Repair only an English-learning glossary. Do not rewrite the article. Choose two useful, distinct learning terms from the exact allowed spellings in the supplied body. Avoid proper names and trivial function words. Choose accessible concrete terms for A1, useful process words for A2, and precise transferable vocabulary for B1. Give a short definition for the sense in this body and its Traditional Chinese meaning. Never return a missing root form or reuse previousLevelTerms. Return only the requested vocabulary object.'+(learningVersion?' Also return vocabularyQuestion: one four-option vocabulary question testing one NEW final glossary entry, with kind vocabulary, term exactly matching that entry, question, options, zero-based answer, explanation, and evidenceQuote copied exactly from the body. The two supplied fact questions will be preserved: do not repeat or rewrite them.':''),
+              data:{glossaryRepair:true,body,target:c.cefr,candidates,previousLevelTerms,rejectedTerms:data.vocabulary.map(v=>v.term),...(learningVersion?{retainedFactQuestions:data.quiz?.filter(q=>q.kind==='fact')}:{})}}));
+          const fixed=(reusedLegacy?glossaryRepairSchema(body,previousLevelTerms):glossary).parse(repaired.data);
+          const replacement='vocabularyQuestion' in fixed?questionSchema.parse(fixed.vocabularyQuestion):undefined;
+          data={...data,vocabulary:fixed.vocabulary,...(replacement&&data.quiz?{quiz:data.quiz.map(q=>q.kind==='vocabulary'?replacement:q)}:{})};
         }
         const vocabPass = new Set(data.vocabulary.map(v => v.term.toLowerCase())).size === 2 &&
           data.vocabulary.every(v => containsTerm(body, v.term)&&!previousLevelTerms.some(term=>learningTermKey(term)===learningTermKey(v.term)));
