@@ -2,8 +2,8 @@ import {FatalError} from 'workflow';
 import {invalidateWebReleases} from '../lib/editorial/web-public';
 import {revalidatePath} from 'next/cache';
 import {documentStore} from '../lib/editorial/web-store';
-import {advanceWebJob,retryWebPdfs,retryWebGeneration,retryPromptSnapshot,jobKey,canPublishWebJob,jobFingerprint} from '../lib/editorial/web-jobs';
-import {scheduledPlan,prepareScheduledJob,recordNewsFailure,publishScheduledJob} from '../lib/editorial/news-schedule';
+import {advanceWebJob,retryWebPdfs,retryWebGeneration,retryPromptSnapshot,retryAutomaticNewsStory,jobKey,canPublishWebJob,jobFingerprint} from '../lib/editorial/web-jobs';
+import {scheduledPlan,researchScheduledNews,prepareScheduledJob,recordNewsFailure,publishScheduledJob} from '../lib/editorial/news-schedule';
 import type {WebJob,WebPdf} from '../lib/editorial/web-types';
 import {editionKeys} from '../config/editions';
 import {dispatchWebPdfs} from '../lib/pdf/dispatch';
@@ -16,6 +16,10 @@ import {lockLearning,learningFingerprint} from '../lib/editorial/learning-quizze
 import {quizzesReady} from '../lib/editorial/learning-quizzes';
 import {nextQuizRepair} from '../lib/editorial/quiz-repair';
 import {retryTransientWebJob,transientModelError} from '../lib/editorial/usage-recovery';
+import {prepareStoryTasks,collectStoryTasks} from '../lib/editorial/story-tasks';
+import {hash} from '../lib/pipeline/state.mjs';
+export async function collectStoriesStep(id:string){'use step';return collectStoryTasks(documentStore(),id);}
+collectStoriesStep.maxRetries=0;
 export async function repairDailyQuizzesStep(id:string){
  'use step';
  const store=documentStore();let job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
@@ -26,6 +30,8 @@ export async function repairDailyQuizzesStep(id:string){
 }
 repairDailyQuizzesStep.maxRetries=0;
 export async function loadDailyStep(date:string){'use step';return scheduledPlan(documentStore(),date);}
+export async function researchDailyStep(date:string){'use step';try{await researchScheduledNews(documentStore(),date);}catch{await recordNewsFailure(documentStore(),date,'EARLY_RESEARCH_FAILED_RETRY_AT_SELECTION');}}
+researchDailyStep.maxRetries=0;
 export async function prepareDailyStep(date:string){'use step';return prepareScheduledJob(documentStore(),date);}
 prepareDailyStep.maxRetries=0;
 export async function recordDailyFailureStep(date:string,code:string){'use step';await recordNewsFailure(documentStore(),date,code.replace(/https?:\/\/\S+/g,'[url]').slice(0,180));}
@@ -34,12 +40,19 @@ export async function advanceEditionStep(id:string){
  const store=documentStore();let job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status==='needs_attention'&&transientModelError(job.error))job=await retryTransientWebJob(store,id);
  if(job.status==='needs_attention'&&job.error==='GENERATION_PROMPTS_CHANGED')job=await retryPromptSnapshot(store,id);
+ if(job.status==='needs_attention'&&job.error?.startsWith('NEEDS_REVIEW:'))job=await retryAutomaticNewsStory(store,id);
  if(job.status==='needs_attention'&&!job.editions.length&&job.error==='MODEL_SCHEMA_INVALID'&&!job.activeStep)job=await retryWebGeneration(store,id);
  // PDF errors are safe to retry; an in-flight model request is never repeated.
  if(job.status==='needs_attention'&&job.editions.length===3&&!job.activeStep&&job.error?.startsWith('PDF_'))job=await retryWebPdfs(store,id);
- if(job.status!=='needs_attention')job=await advanceWebJob(store,id,{maxModelSteps:3,render:(j,e)=>dispatchWebPdfs(j,e)});
+ if(job.status!=='needs_attention'){
+  if(!job.storyTask&&!job.editions.length&&job.facts.length===4&&job.input.kind==='news'&&job.input.autoSelect&&job.storyTaskCollection!==hash(job.facts.map(f=>f.story_id))){
+   const tasks=await prepareStoryTasks(store,id);if(tasks)return {status:'pending' as const,error:null,waitUntil:undefined,storyTasks:tasks};
+  }
+  job=await advanceWebJob(store,id,{maxModelSteps:3,render:(j,e)=>dispatchWebPdfs(j,e)});
+ }
  if(job.status==='needs_attention'&&transientModelError(job.error))job=await retryTransientWebJob(store,id);
- return {status:job.status,error:job.error,waitUntil:job.waitUntil};
+ if(job.status==='needs_attention'&&job.error?.startsWith('NEEDS_REVIEW:'))job=await retryAutomaticNewsStory(store,id);
+ return {status:job.status,error:job.error,waitUntil:job.waitUntil,storyTasks:undefined as string[]|undefined};
 }
 advanceEditionStep.maxRetries=0;
 export async function publicationStep(id:string){

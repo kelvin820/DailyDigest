@@ -56,6 +56,6 @@ export async function generateWebImage(store:DocumentStore,job:WebJob,edition:Ed
  const webPath=`web-assets/${id}-web.webp`,printPath=`web-assets/${id}-print.jpg`,bucket=serviceDatabase().storage.from('issue-files');
  for(const [path,bytes,contentType] of [[webPath,web.data,'image/webp'],[printPath,print,'image/jpeg']] as const){const {error}=await bucket.upload(path,bytes,{contentType,upsert:true});if(error)throw Error('IMAGE_STORAGE_FAILED');}
  const image:ArticleView['image']={assetId:id,kind:'generated_illustration',alt:topic||brief.topic?'新聞主題概念插畫':fact.claims.find(c=>c.must_keep)!.text,caption:topic||brief.topic?'主題概念插畫，非事件照片':'概念插畫，非事件照片',credit:'DayDay · NVIDIA '+result.model,rendition:{webPath:`/api/editorial/assets/${id}/web`,printPath:`/api/editorial/assets/${id}/print`,width:web.info.width,height:web.info.height},focalPoint:{x:50,y:50}};
- await store.create<WebAsset>(webAssetKey(id),{version:1,jobId:job.id,id,webPath,printPath,image,prompt,model:result.model,createdAt:new Date().toISOString(),...(topic?{fallbackReason:'IMAGE_CONTENT_FILTERED' as const}:{})});
+ await store.create<WebAsset>(webAssetKey(id),{version:1,jobId:job.storyTask?.parentId??job.id,id,webPath,printPath,image,prompt,model:result.model,createdAt:new Date().toISOString(),...(topic?{fallbackReason:'IMAGE_CONTENT_FILTERED' as const}:{})});
  await store.create(receiptKey,{version:1,inputHash,image,outputHash:hash(image)});return image;
 }

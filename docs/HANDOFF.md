@@ -1,6 +1,23 @@
 # Daily Digest 接手入口
 
 2026-12-07 站主權限已上正式站（`4584b0d`）：公開頁尾移除管理連結，入口改放在指定站主登入後的「我的帳號」。管理頁與 API 都要求 Supabase 驗證的已確認站主 email，再加既有管理密碼；cookie 綁定站主 UUID，單獨知道密碼或持有舊 cookie 不能進入。Cron／內部 PDF／既有短效機器授權保留。209 項單元、站主／缺少設定／讀者同步／公開頁與目前出刊 workflow 驗證通過；另有舊編輯 PDF 續作上傳次數斷言失敗，未宣稱全數回歸通過。詳見 [站主權限](EDITOR_OWNER_ACCESS.md) 及 [部署交接](PUBLIC_SITE_RELEASE.md)。
+2026-12-07 正式上線：`a2dc373` 的完整 AI 主流程已通過 Production Turbopack build 並 promote，正式域名為 https://daily-digest-wine-two.vercel.app ，部署 `daily-digest-m5jmfqh08-ckm13.vercel.app`。已核對明日自動 06:30／09:00／12:00 時程及三個 Cron，保留舊刊與帳號／owner 保護；Codex 11:10 預警與 12:10 核對已建立。證據及尚未完成的真實七天驗收見 [AI 出刊流程](AI_AUTOPUBLISH.md)。下方「尚未部署」為本日較早施工歷史，以本段為準。
+
+2026-12-07 AI 全流程改善：已整合正式 `4584b0d` 的會員與 owner 保護。加入 06:30 提早研究、09:00 沿用有效候選、頭條先決、兩個獨立故事併行與提前配圖、局部段落／題目修復、用途耗時記錄及公開出刊狀態。222 項全套測試與 62 項最後針對性回歸通過；真實 Next／Workflow／Chrome PDF 的 AI 無手選隔離流程已成功恢復並發布。部署與每日驗收以 [AI 出刊流程](AI_AUTOPUBLISH.md) 及本輪最後紀錄為準；不可把合成時鐘驗收當作真實準時。
+
+2026-12-07 AI 自動出刊施工：修正四篇 AI 選題被誤認為手選的判斷，加入三輪修稿失敗後的單故事自動替補，保留其餘成功稿件與全部付費檢查點；同時接入背景 step 與出刊巡檢。205 項測試、型別、修改範圍 lint 及完整 Webpack 建置通過；工作樹 junction 導致預設 Turbopack root 解析失敗，雲端建置仍待驗收。規則與限制見 [AI 卡稿替補](AUTOMATIC_PUBLICATION_RECOVERY.md)。此批尚未部署，不能宣稱連續準時出刊已完成。
+
+2026-12-07 接手盤點：GitHub `main`、`codex/story-selection-integration` 與本機 HEAD 均為 `d69dbb808830ff478a3aefd49c932d2287a890d8`。正式域名經 Vercel CLI/API 唯讀查核，指向 READY 的 `daily-digest-nwo5fz936-ckm13.vercel.app`（`dpl_238DgihBL5HfFyc4XZsdJHghegFq`，來源 `main@d69dbb8`）。連接器回 403/404，改用現有 CLI 授權成功核對；沒有重新部署。主目錄仍在 compact-reading-preview，reader-accounts 工作樹保留，未切換或合併其他分支。
+
+本輪只修復編輯室「已有成功稿件仍顯示零篇」：整批 editions 尚未組裝時，從既有 accepted checkpoint 計算已複核篇數，驗證雜湊與稿件／複核結構，依故事與程度去重；完整期刊直接使用 editions。只讀 API 回傳數量，不回傳 checkpoints，不觸發模型、PDF 或工作續跑。此修正尚未提交／部署，不能當作正式站已生效。
+
+本輪驗證：`article-progress-regression.log` 的 30/30 通過，涵蓋新進度計數、learning-tools、NVIDIA 及 news-editorial；型別檢查、修改範圍 ESLint 與 `git diff --check` 通過（紀錄在 `.runtime/article-progress-{regression,types,lint}.log`）。未為此重跑全部已驗證測試或付費生成。
+
+原有未提交的 schema 傳送調整與單字／測驗同步修復均保留，未混入正式發布。審查認為同步修復有助避免舊單字題錯配，schema 調整也保留原 token 預留與本機結構驗證；兩者不是 Codex 對話額度的解法。找到既有 `token-saving-tests.log` 的 197/197 結果，但其 types log 有兩處測試回呼型別錯誤，本輪已修正。舊 glossary checkpoint 回放與新真實新聞流程尚待獨立驗收，不能因合成測試成功而宣稱備援、準時出刊皆已穩定。
+
+下一輪先唯讀取得最新 shortlist 與實際四選，留下重大新聞入選／落選的證據與卡點，再決定只修改來源、抓取、分群、評分或選擇中的哪一環。本輪未重新選題、未呼叫新聞生成模型，也未改寫 12/07 已刊內容。外部失敗通知、連續七天中午前出刊、NVIDIA/Gemini 真實續作與瀏覽器驗收仍未完成。
+
+2026-12-07 商用穩定性：新增模型逾時的有限次續作，保留未知用量與成功稿件；Gemini3.6已通過實際三程度寫稿及複核，作中斷步驟備援。今日漏刊的不同原因、實測與仍待驗收項目見 [商用出刊檢核](COMMERCIAL_READINESS.md)。不能因單次修復成功宣稱每天準時已驗收。
 
 2026-12-07 使用者已授權改以正式站進行私人帳號驗收。`cf41463` 已整合 `d69dbb8` 出刊恢復修正及最新關於頁文案，並發布至 https://daily-digest-wine-two.vercel.app 。帳號啟用但只允許使用者提供的私人 email；公開註冊、付款及公開聯絡信箱繼續延後。206 項測試、正式 build、隔離登入／雙裝置同步、公開頁面與既有內容雜湊檢查通過；真正的正式站郵件登入及跨裝置驗收仍待使用者依 [驗收計畫](READER_ACCOUNT_ACCEPTANCE.md) 完成。部署證據見 [讀者網站交接](PUBLIC_SITE_RELEASE.md)。下方較早的「只更新測試版／正式帳號未啟用」記錄保留為歷史，不代表目前狀態。
 

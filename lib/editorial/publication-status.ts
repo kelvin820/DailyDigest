@@ -1,0 +1,18 @@
+import {getNewsSettings,scheduleTimes,newsPlanKey,type NewsPlan} from './news-config';
+import {releaseKey,jobKey,canPublishWebJob} from './web-jobs';
+import type {DocumentStore} from './web-store';
+import type {WebRelease,WebJob} from './web-types';
+
+export async function publicationStatus(store:DocumentStore,date:string,now=Date.now()){
+ const [release,settings]=await Promise.all([store.get<WebRelease>(releaseKey(date)),getNewsSettings(store)]);
+ const times=scheduleTimes(date,settings.publishTime,settings.selectionTime),deadline=Date.parse(times.publishAt);
+ if(!release){
+  const plan=await store.get<NewsPlan>(newsPlanKey(date),['jobId']);
+  const job=plan?.jobId?await store.get<WebJob>(jobKey(plan.jobId),['status','input','editions','pdfs','reviews','activeStep','drafts','facts','learningVersion','quizzes','quizRequest','quizLockedAt']):null;
+  const ready=job?.editions?.length===3&&job.pdfs?.length===6&&canPublishWebJob(job);
+  return {date,status:!settings.autoEnabled?'disabled':now>=deadline?'delayed':job?.status==='needs_attention'?'action_required':ready?'ready':now>=Date.parse(times.prepareAt)-150*60000?'preparing':'not_due',deadline:times.publishAt};
+ }
+ const articles=release.editions.flatMap(e=>e.articles),quizzes=Object.values(release.quizzes??{});
+ return {date,status:'published',deadline:times.publishAt,publishedAt:release.releasedAt,onTime:Date.parse(release.releasedAt)<=deadline,
+  counts:{articles:articles.length,images:articles.filter(a=>a.image.kind==='generated_illustration').length,questions:quizzes.reduce((n,q)=>n+q.questions.length,0),pdfs:release.pdfs.length,twoPagePdfs:release.pdfs.filter(p=>p.pages===2).length}};
+}

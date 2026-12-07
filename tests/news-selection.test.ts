@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
-import {balancePublishers,researchCandidates,selectStoryMix,assessmentSchemaFor,assessmentPolicy,preselectionSchemaFor,preselectionPolicy,evidencePassages,hookNumbersSupported,type StoryAssessment} from '../lib/editorial/news-selection';
+import {balancePublishers,researchCandidates,selectStoryMix,hasStoryValue,assessmentSchemaFor,assessmentPolicy,preselectionSchemaFor,preselectionPolicy,evidencePassages,hookNumbersSupported,type StoryAssessment} from '../lib/editorial/news-selection';
 import {refreshNewsRound,parseNewsFeed,selectNews,replaceNewsStory,extractNewsFact,type NewsArticle} from '../lib/editorial/news';
 import {defaultNewsSettings,getNewsSettings,newsSettingsKey,newsSources,newsPlanKey,newsRoundKey,type NewsCandidate,type NewsPlan,type NewsRound} from '../lib/editorial/news-config';
 import {prepareScheduledJob} from '../lib/editorial/news-schedule';
@@ -377,4 +377,13 @@ test('a confirmed prominent event remains in the reading pool even when the init
  const members=round.attentionEvents![0].candidateIds;
  assert.ok(round.preselectedIds?.some(id=>members.includes(id)));
  assert.ok(members.includes(round.recommendations![0].id));
+});
+
+test('important public news survives a low story rating and the strongest headline is fixed before diversity scoring',()=>{
+ const items=candidates(7);
+ for(const [i,c] of items.entries()){const a=assessment(c,i);c.angle={hookZh:a.hookZh,takeawayZh:a.takeawayZh,evidenceQuote:a.evidenceQuote,roles:i<2?['current']:i===2?['discovery']:i===3?['life']:[],ratings:{surprise:4,relevance:4,importance:i===0?5:4,story:i===0?1:5},readAt:new Date().toISOString(),contentHash:'fixture'};c.category=i===2?'science':i===3?'culture':'world';c.eventKey='unique-'+i;c.score=i===0?1:100;}
+ const first={...assessment(items[0],0),ratings:items[0].angle!.ratings};assert.equal(hasStoryValue(first),true);
+ items[0].attention=attentionFor([items[0],{...items[0],id:'other-report',publisher:'Other publisher'}],5);
+ items[1].attention=attentionFor([items[1]],4);
+ const selected=selectStoryMix(items,date());assert.equal(selected[0].id,items[0].id);assert.equal(new Set(selected.map(s=>s.id)).size,4);
 });

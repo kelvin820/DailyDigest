@@ -100,7 +100,7 @@ export function hookNumbersSupported(hook:string,quote:string){
  };
  const evidence=new Set(numbers(quote));return numbers(hook).every(n=>evidence.has(n));
 }
-export const hasStoryValue=(s:StoryAssessment)=>s.suitable&&s.ratings.story>=3&&Math.max(s.ratings.surprise,s.ratings.relevance,s.ratings.importance)>=3;
+export const hasStoryValue=(s:StoryAssessment)=>s.suitable&&(s.ratings.importance>=4||s.ratings.story>=3&&Math.max(s.ratings.surprise,s.ratings.relevance,s.ratings.importance)>=3);
 export function selectStoryMix(candidates:NewsCandidate[],date:string,requiredIds:string[]=[]):RecommendedStory[]{
  if(candidates.length<4)throw Error('NEWS_POOL_TOO_SMALL');
  const roles:StoryRole[]=['current','discovery','life','wildcard'];
@@ -111,6 +111,9 @@ export function selectStoryMix(candidates:NewsCandidate[],date:string,requiredId
   (role!=='life'||c.category==='culture'||!c.angle?.roles.includes('current'))&&
   (role!=='current'||end-Date.parse(c.publishedAt)<=48*3600000&&(c.angle?.ratings.importance??0)>=3);
  let best:NewsCandidate[]=[];let bestScore=-Infinity;
+ const heads=candidates.filter(c=>fits(c,'current')&&(requiredIds.length<4||requiredIds.includes(c.id)));
+ heads.sort((a,b)=>(b.attention?.score??(b.angle?.ratings.importance??0)*10)-(a.attention?.score??(a.angle?.ratings.importance??0)*10)||(b.angle?.ratings.importance??0)-(a.angle?.ratings.importance??0)||(b.score??0)-(a.score??0));
+ const lead=heads[0];
  function search(picked:NewsCandidate[]){
   if(picked.length===4){
    if(requiredIds.some(id=>!picked.some(c=>c.id===id)))return;
@@ -119,7 +122,7 @@ export function selectStoryMix(candidates:NewsCandidate[],date:string,requiredId
    const score=picked.reduce((n,c,i)=>n+(fits(c,roles[i])?10000:0)+(roles[i]==='current'?c.attention?c.attention.score*100:(c.angle?.ratings.importance??0)*1000+(c.headline?750:0):0)+(c.score??0),0)+publishers*500+topics*100;
    if(score>bestScore){bestScore=score;best=[...picked];}return;
   }
-  for(const c of candidates)if(!picked.some(p=>p.id===c.id||p.eventKey&&p.eventKey===c.eventKey))search([...picked,c]);
+  for(const c of candidates)if((picked.length!==0||!lead||c.id===lead.id)&&!picked.some(p=>p.id===c.id||p.eventKey&&p.eventKey===c.eventKey))search([...picked,c]);
  }
  search([]);if(best.length!==4)throw Error('NEWS_POOL_TOO_SMALL');
  return best.map((c,i)=>({role:roles[i],id:c.id,fallback:!fits(c,roles[i]),reason:fits(c,roles[i])?(c.angle?.hookZh||c.whyZh||'本日綜合選題'): '這一類暫無合適故事，改用已讀正文的優質候補。'}));

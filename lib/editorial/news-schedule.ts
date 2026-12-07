@@ -6,9 +6,19 @@ import {changeDocument,type DocumentStore} from './web-store';
 import {createWebJob,jobKey,releaseKey,jobFingerprint,canPublishWebJob,publishWebJob} from './web-jobs';
 import type {WebJob,WebRelease,WebPdf} from './web-types';
 import {authorizedBackfill} from './backfill';
+import {selectStoryMix} from './news-selection';
+import {hash} from '../pipeline/state.mjs';
 export async function scheduledPlan(store:DocumentStore,date:string){
  z.iso.date().parse(date);const settings=await getNewsSettings(store);
- return {enabled:settings.autoEnabled,...scheduleTimes(date,settings.publishTime,settings.selectionTime)};
+ const times=scheduleTimes(date,settings.publishTime,settings.selectionTime);
+ return {enabled:settings.autoEnabled,...times,researchAt:new Date(Math.max(Date.parse(date+'T00:00:00+08:00'),Date.parse(times.prepareAt)-150*60000)).toISOString()};
+}
+export async function researchScheduledNews(store:DocumentStore,date:string){
+ const settings=await getNewsSettings(store);if(!settings.autoEnabled||await store.get(releaseKey(date)))return;
+ const plan=await store.get<NewsPlan>(newsPlanKey(date));if(plan?.jobId||plan?.selectedBy==='manual'&&plan.selectedIds.length===4)return;
+ const round=plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
+ if(round?.status==='ready'&&round.issueDate===date&&hash(round.settings)===hash(settings)&&Date.now()-Date.parse(round.createdAt)<6*3600000)return;
+ await refreshNewsRound(store,date);
 }
 export async function prepareScheduledJob(store:DocumentStore,date:string,options:{refresh?:typeof refreshNewsRound}={}){
  const settings=await getNewsSettings(store);if(!settings.autoEnabled)return {skip:true as const};
@@ -16,10 +26,11 @@ export async function prepareScheduledJob(store:DocumentStore,date:string,option
  let plan=await store.get<NewsPlan>(newsPlanKey(date));
  if(plan?.jobId){const job=await store.get<WebJob>(jobKey(plan.jobId));if(job){await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.lockedAt=new Date().toISOString();});return {skip:false as const,id:job.id};}}
  let round=plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
- const manual=!!round&&round.status==='ready'&&plan?.roundId===round.id&&plan.selectedIds.length===4;
- if(!manual){round=await (options.refresh??refreshNewsRound)(store,date);plan=await store.get<NewsPlan>(newsPlanKey(date));}
+ const manual=!!round&&round.status==='ready'&&plan?.roundId===round.id&&plan.selectedBy==='manual'&&plan.selectedIds.length===4;
+ const reusable=round?.status==='ready'&&round.issueDate===date&&round.recommendedIds.length===4&&hash(round.settings)===hash(settings)&&Date.now()-Date.parse(round.createdAt)<6*3600000;
+ if(!manual&&!reusable){round=await (options.refresh??refreshNewsRound)(store,date);plan=await store.get<NewsPlan>(newsPlanKey(date));}
  if(!round)throw Error('NEWS_POOL_TOO_SMALL');
- const ids=manual?plan!.selectedIds:round.recommendedIds;
+ const ids=manual?plan!.selectedIds:selectStoryMix(round.candidates,date,plan?.selectedBy==='manual'?plan.selectedIds:[]).map(c=>c.id);
  if(ids.length!==4)throw Error('NEWS_POOL_TOO_SMALL');
  await selectNews(store,date,round.id,ids,manual?'manual':'llm');
  const id=randomUUID();await createWebJob(store,id,{kind:'news',learningVersion:'quiz-v1',issueDate:date,roundId:round.id,sourceIds:ids,direction:settings.direction,imageGeneration:true,autoSelect:!manual});
