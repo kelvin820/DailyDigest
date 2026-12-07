@@ -8,7 +8,8 @@ import {chromium} from 'playwright';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fixtureQuestions} from '../tests/helpers/quizzes.mjs';
 import {createHash} from 'node:crypto';
-const restricted=process.argv.includes('--test-only');
+const restricted=process.argv.includes('--test-only'),googleOnly=process.argv.includes('--google-only');
+const oauthRequests=[],oauthCodes=new Map();let oauthUser; 
 const siteOnly=process.argv.includes('--site-only');
 const ownerOnly=process.argv.includes('--owner-only'),missingOwner=process.argv.includes('--owner-missing');
 const revoked=new Set(),setupToken=String(Date.now()+600000)+'.'+'s'.repeat(43);
@@ -30,7 +31,20 @@ const service=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://localhost'),parts=[];for await(const part of req)parts.push(part);const text=Buffer.concat(parts).toString();
  if(url.pathname==='/auth/v1/user'){try{const id=JSON.parse(Buffer.from(req.headers.authorization.split(' ')[1].split('.')[1],'base64url')).sub;if(!Object.values(ids).includes(id)||revoked.has(id))return json(res,{message:'invalid'},401);return json(res,user(id));}catch(e){console.log('synthetic auth error',e.message);return json(res,{message:'invalid'},401);}}
  if(url.pathname==='/auth/v1/otp'){emails.push({body:JSON.parse(text),redirect:url.searchParams.get('redirect_to')});return json(res,{});}
- if(url.pathname==='/auth/v1/token')return json(res,session(ids.alice));
+ if(url.pathname==='/auth/v1/authorize'){
+  assert.equal(url.searchParams.get('provider'),'google');assert.equal(url.searchParams.get('prompt'),'select_account');assert.equal(url.searchParams.has('login_hint'),false);assert.equal(url.searchParams.has('skip_http_redirect'),false);
+  assert.deepEqual(url.searchParams.get('scopes').split(' ').sort(),['email','openid','profile']);assert.equal(url.searchParams.get('code_challenge_method'),'s256');
+  const callback=new URL(url.searchParams.get('redirect_to'));assert.equal(callback.origin,origin);assert.equal(callback.pathname,'/auth/callback');assert.equal(callback.searchParams.get('method'),'google');
+  const code='google-'+randomUUID(),challenge=url.searchParams.get('code_challenge');assert.ok(challenge);oauthRequests.push({challenge,callback:callback.href});oauthCodes.set(code,{challenge,id:oauthUser||ids.alice});callback.searchParams.set('code',code);res.writeHead(303,{Location:callback.href});return res.end();
+ }
+ if(url.pathname==='/auth/v1/token'){
+  const input=JSON.parse(text);if(input.auth_code?.startsWith('google-')){
+   const flow=oauthCodes.get(input.auth_code),challenge=createHash('sha256').update(input.code_verifier||'').digest('base64url');
+   if(!flow||flow.challenge!==challenge)return json(res,{error:'invalid_grant',error_description:'Invalid synthetic PKCE exchange'},400);
+   oauthCodes.delete(input.auth_code);return json(res,session(flow.id));
+  }
+  return json(res,session(ids.alice));
+ }
  if(url.pathname==='/auth/v1/logout'){res.writeHead(204);return res.end();}
  if(url.pathname==='/rest/v1/site_members')return json(res,null);
  if(url.pathname==='/rest/v1/reader_entitlements'){const id=url.searchParams.get('user_id')?.slice(3);return json(res,id===ids.paid?{plan:'paid',status:'active',paid_until:null}:id===ids.expired?{plan:'paid',status:'active',paid_until:'2020-01-01T00:00:00Z'}:null);}
@@ -49,7 +63,7 @@ const service=createServer(async(req,res)=>{try{
  }catch(e){json(res,{message:e.message},500);}});
 await new Promise(r=>service.listen(0,'127.0.0.1',r));const dbOrigin='http://127.0.0.1:'+service.address().port,origin='http://127.0.0.1:4351';
 const anon=Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from('{"role":"anon"}').toString('base64url')+'.synthetic';
-const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:siteOnly?'false':'true',READER_AUTH_TEST_EMAIL:restricted?'alice@example.test':'',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',EDITOR_OWNER_EMAIL:missingOwner?'':'alice@example.test',EDITOR_OWNER_USER_ID:'',EDITOR_SETUP_TOKEN:setupToken,VERCEL:''},stdio:['ignore','pipe','pipe']});
+const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:siteOnly?'false':'true',READER_AUTH_TEST_EMAIL:restricted||googleOnly?'alice@example.test':'',GOOGLE_LOGIN_ENABLED:googleOnly?'true':'false',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',EDITOR_OWNER_EMAIL:missingOwner?'':'alice@example.test',EDITOR_OWNER_USER_ID:'',EDITOR_SETUP_TOKEN:setupToken,VERCEL:''},stdio:['ignore','pipe','pipe']});
 let logs='',browser;app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 await mkdir('output/accounts-qa',{recursive:true});
 try{
@@ -82,6 +96,29 @@ try{
  }
  assert.equal((await guest.request.get(origin+'/robots.txt')).status(),200);assert.equal(emails.length,0);assert.deepEqual(errors,[]);
  await writeFile('output/accounts-qa/site-report.json',JSON.stringify({passed:true,checks:['reader-only top navigation','no public management entry','owner and review guard with accounts disabled','unlocked review access','information pages and footers','login/account branding','desktop/mobile layout'],externalEmails:0,productionWrites:0},null,2));console.log('Public-site browser/access checks passed');
+ }else if(googleOnly){
+ const auth=await context(),page=await auth.newPage();
+ records.set(ids.alice+':edition',{user_id:ids.alice,record_key:'edition',value:'junior',changed_at:new Date().toISOString(),op_id:randomUUID()});
+ await page.goto(origin+'/login?next='+encodeURIComponent('/account'));
+ await page.getByRole('button',{name:'使用 Google 登入',exact:true}).waitFor();
+ assert.equal(await page.getByLabel('電子郵件',{exact:true}).isVisible(),false,'Email is a collapsed fallback');
+ for(const width of [390,1280]){await page.setViewportSize({width,height:960});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'output/accounts-qa/google-login-'+width+'.png',fullPage:true});}
+ await page.getByText('改用電子郵件登入',{exact:true}).click();assert.equal(await page.getByLabel('電子郵件',{exact:true}).isVisible(),true);
+ const expires=String(Date.now()+60000),cookie=expires+'.'+createHmac('sha256','synthetic-accounts-editor-secret-qa').update('dayday-editor:'+expires+':owner:'+ids.alice).digest('hex');
+ await auth.addCookies([{name:'dayday_editor',value:cookie,url:origin,httpOnly:true,sameSite:'Strict'}]);
+ await page.getByRole('button',{name:'使用 Google 登入',exact:true}).click();await page.waitForURL(origin+'/account');await page.getByText('alice@example.test',{exact:true}).waitFor();await page.getByText(/已同步到帳號/).waitFor();
+ assert.equal(oauthRequests.length,1);assert.equal(emails.length,0);assert.equal((await auth.cookies()).find(c=>c.name==='sb-127-auth-token').httpOnly,true);
+ assert.equal((await auth.cookies()).some(c=>c.name==='dayday_editor'),false,'Google login must not retain an old editor unlock');
+ const initial=await (await auth.request.get(origin+'/api/reader/sync')).json();assert.equal(initial.ownerId,ids.alice);assert.ok(initial.records.some(o=>o.key==='edition'&&o.value==='junior'),'Existing account records must remain');
+ await page.getByRole('link',{name:'進入編輯室 →',exact:true}).waitFor();assert.equal((await (await auth.request.get(origin+'/api/editorial/session')).json()).unlocked,false);
+ await page.goto(origin+'/?edition=elementary');await page.getByText(/已同步到帳號/).waitFor();await page.getByRole('button',{name:'讀完了 ○',exact:true}).first().click();await page.locator('.vocab-save button').first().click();
+ for(let i=0;i<50&&!([...records.values()].some(r=>r.record_key.startsWith('card:')));i++)await delay(200);
+ const second=await context(),p2=await second.newPage();await p2.goto(origin+'/login?next='+encodeURIComponent('/?edition=elementary'));await p2.getByRole('button',{name:'使用 Google 登入',exact:true}).click();await p2.waitForURL(origin+'/?edition=elementary');await p2.waitForFunction(()=>document.querySelector('progress')?.value===1);await p2.getByText(/1 個收藏/).waitFor();assert.ok([...records.values()].every(r=>r.user_id===ids.alice));
+ const denied=await context(),dp=await denied.newPage();oauthUser=ids.bob;await dp.goto(origin+'/login');await dp.getByRole('button',{name:'使用 Google 登入',exact:true}).click();await dp.getByText('目前僅開放指定且已驗證的測試帳號，請改用受邀帳號登入。',{exact:true}).waitFor();assert.equal((await denied.request.get(origin+'/api/reader/sync')).status(),401);oauthUser=ids.alice;
+ const lost=await context(),lp=await lost.newPage(),lostCode='google-'+randomUUID();oauthCodes.set(lostCode,{id:ids.alice,challenge:oauthRequests[0].challenge});await lp.goto(origin+'/auth/callback?method=google&code='+lostCode);await lp.getByText('Google 登入未完成，請重新選擇帳號再試。',{exact:true}).waitFor();assert.equal((await lost.request.get(origin+'/api/reader/sync')).status(),401);
+ await lp.goto(origin+'/auth/callback?method=google&error=access_denied&error_description=UNTRUSTED_PROVIDER_MESSAGE');await lp.getByText('你已取消 Google 登入，可重新選擇帳號或繼續以訪客閱讀。',{exact:true}).waitFor();assert.equal((await lp.locator('body').innerText()).includes('UNTRUSTED_PROVIDER_MESSAGE'),false);
+ const external=await context(),ep=await external.newPage();await ep.goto(origin+'/login?next='+encodeURIComponent('https://evil.example.test/'));await ep.getByRole('button',{name:'使用 Google 登入',exact:true}).click();await ep.waitForURL(origin+'/account');
+ assert.equal(emails.length,0);await writeFile('output/accounts-qa/google-report.json',JSON.stringify({passed:true,checks:['Google primary and email fallback','minimal scopes and PKCE challenge','HTTP-only session','same account UUID and retained records','two Google sessions sync reads/vocabulary','private test restriction and owner-only entry','old editor unlock cleared','missing verifier and canceled callback','no external next redirect','390/1280 layout'],externalEmails:0,productionWrites:0,realGoogleOAuth:false},null,2));console.log('Google OAuth browser/API checks passed');
  }else if(ownerOnly){
  const password='synthetic-accounts-editor-secret-qa',guest=await context(),owner=await context(ids.alice);
  const expires=String(Date.now()+3600000),legacy=expires+'.'+createHmac('sha256',password).update('dayday-editor:'+expires).digest('hex');

@@ -10,6 +10,13 @@ authorization itself is not evidence of a successful release.
 
 ## Production release for private acceptance
 
+Google login implementation is prepared in the next revision; see
+[Google setup and acceptance](GOOGLE_LOGIN.md). Local unit/build/lint and the
+synthetic Google PKCE/two-session flow passed. Supabase Google is still disabled
+and the Google Cloud brand is awaiting the owner's policy confirmation. Do not
+enable `GOOGLE_LOGIN_ENABLED` on the public site or claim real Google sign-in
+acceptance before the provider/client setup is completed and tested.
+
 The owner-only management revision `4584b0d` is now on main and Production.
 It removes public management links and requires the configured verified owner
 before interactive management access; see [owner access](EDITOR_OWNER_ACCESS.md).

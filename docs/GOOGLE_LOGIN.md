@@ -1,0 +1,39 @@
+# Google 登入施工與設定
+
+2026-12-07，使用者已要求加入 Google 登入，並同意以既有私人 email 作為 Google 授權畫面的支援信箱，暫供指定帳號測試。公開註冊及付款仍延後。不要把私人 email 或任何 Client Secret 寫入文件、程式碼或聊天。
+
+## 程式
+
+- `/login` 以「使用 Google 登入」為主要按鈕，email 免密碼登入為可展開的備援；未啟用時維持 email 登入。伺服器開關 `GOOGLE_LOGIN_ENABLED` 預設 false，須在 Supabase Google provider 設定完成後才對正式站啟用。
+- Server Action 使用既有 Supabase SSR client 與 PKCE；請求範圍只有 `openid email profile`，不要求 Gmail、Drive、付款或離線 Google API 權限。使用帳號選擇器，不將私人測試 email 放入公開的 login_hint。
+- 檢查請求來源與 canonical APP_URL，next 僅允許站內路徑；授權 URL 僅可指向目前 Supabase 的 `/auth/v1/authorize?provider=google`。
+- 回到既有 `/auth/callback?next=...&method=google` 交換 code，再驗證 Supabase 回傳的已確認 email 與既有私人測試白名單；不符合即登出，不給同步或管理權限。取消授權、code／verifier 失敗使用一般可理解訊息，不顯示 provider 原始錯誤字串。
+- Google 與 email 都沿用 Supabase Auth UUID 及原有 reader_records／權限，不另建第二套會員文件。Supabase 可自動連結相同 email 的身分，但真正的既有帳號 UUID 是否沿用，仍要在實際登入時核對，不能由合成測試推論。
+- 每次開始 Google 登入先移除舊的編輯室解鎖 cookie；站主仍須通過原有 verified owner 檢查並重新輸入管理密碼。
+
+## 外部設定
+
+已在瀏覽器確認：Supabase 專案為 `oaeihtxvtljnpzuxqtvc`，Google provider DISABLED、Client IDs／Secret 未填。沿用 Google Cloud 專案 **Daily Digest**（`gen-lang-client-0576979848`），不另建計費資源或更動既有模型金鑰。
+
+Google 品牌資料已準備：**Daily Digest by DayDay**、使用者同意的支援／聯絡信箱、外部使用者類型的 **Testing** 模式。頁面停在 Google API 使用者資料政策的未勾選核對步驟；條款同意尚待使用者確認，不可代為假設接受。
+
+設定完成順序：
+
+1. 完成 Google 品牌，維持測試模式；測試使用者僅加入站主本人。
+2. 建立 **Web application** OAuth client，名稱可用 **Daily Digest Web**。
+3. Authorized JavaScript origin：`https://daily-digest-wine-two.vercel.app`。
+4. Authorized redirect URI（Google → Supabase）：`https://oaeihtxvtljnpzuxqtvc.supabase.co/auth/v1/callback`。
+5. 將 Client ID／Secret 直接填入 Supabase Google provider。開啟 Google，保留 nonce 檢查及「必須有 email」限制。不將 Client Secret 放入 Vercel 或 Next 前端。
+6. 確認 Supabase → 本站的 Site URL 為 `https://daily-digest-wine-two.vercel.app`，允許 `/auth/callback` 與 `/auth/callback?next=**`；新流程維持 next 為第一個查詢參數。
+7. 在 Vercel Production 設定 `GOOGLE_LOGIN_ENABLED=true`，發布已驗證的程式。
+8. 以站主本人 Google 帳號真實登入，確認 Supabase 原有 UUID、同步紀錄及 owner-only 管理入口，再由第二台裝置測試同步。不能把合成 Google provider 當成 Google 真實驗收。
+
+## 已完成的本機驗證
+
+211 項單元測試、正式 build／型別、修改範圍 lint 通過。`node scripts/qa-reader-accounts.mjs --google-only` 使用真實 Next／Chrome 與本機合成 Auth，驗證最小 scopes、PKCE challenge/verifier、HTTP-only cookie、同帳號紀錄保留、兩個 Google session 的讀完／收藏同步、非受邀帳號拒絕、舊編輯 cookie 清除、缺少 verifier、取消授權、外部 next 拒絕，以及 390／1280 版面。零真實郵件、零正式資料寫入；`realGoogleOAuth=false`。
+
+截圖與報告：`output/accounts-qa/google-login-390.png`、`google-login-1280.png`、`google-report.json`。正式部署／真實 provider 驗收仍待外部設定完成。
+
+官方參考：
+- https://supabase.com/docs/guides/auth/social-sign-in/auth-google
+- https://supabase.com/docs/guides/auth/auth-identity-linking

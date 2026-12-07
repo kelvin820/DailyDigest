@@ -1,9 +1,18 @@
 // Server configuration only. A public/anon key is never substituted with a service key.
 export const accountsEnabled=()=>process.env.READER_ACCOUNTS_ENABLED==='true';
+export const googleLoginEnabled=()=>process.env.GOOGLE_LOGIN_ENABLED==='true';
 export const authTestOnly=(env:Record<string,string|undefined>=process.env)=>!!env.READER_AUTH_TEST_EMAIL?.trim();
 export function authEmailAllowed(email:string|undefined|null,env:Record<string,string|undefined>=process.env){
  const allowed=env.READER_AUTH_TEST_EMAIL?.trim().toLowerCase();
  return !allowed||email?.trim().toLowerCase()===allowed;
+}
+export function authUserAllowed(user:{id:string;email?:string|null;email_confirmed_at?:string|null}|null|undefined,env:Record<string,string|undefined>=process.env){
+ return !!user?.id&&!!user.email&&!!user.email_confirmed_at&&Number.isFinite(Date.parse(user.email_confirmed_at))&&authEmailAllowed(user.email,env);
+}
+export function googleAuthorizationUrl(value:string,supabaseUrl:string){
+ const url=new URL(value),expected=new URL(supabaseUrl);
+ if(url.origin!==expected.origin||url.pathname!=='/auth/v1/authorize'||url.username||url.password||url.searchParams.get('provider')!=='google')throw Error('AUTH_REDIRECT_INVALID');
+ return url.href;
 }
 // Vercel's unique deployment host keeps preview PKCE callbacks on the cookie origin.
 // request.url alone can be normalized to localhost by Next.js.
