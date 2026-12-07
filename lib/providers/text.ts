@@ -40,10 +40,11 @@ export class CompatibleProvider implements TextModelProvider {
     let formatRepairs = 0;
     let formatFeedback:unknown=null;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const system = input.system + '\nReturn only JSON matching this schema; no prose, code fences or reasoning:\n' + schemaText +
+      const nativeSchema=this.options.responseFormat==='json_schema';
+      const system = input.system + (nativeSchema?'\nReturn only JSON matching the supplied response schema; no prose, code fences or reasoning.':'\nReturn only JSON matching this schema; no prose, code fences or reasoning:\n'+schemaText) +
         (formatRepairs ? '\nThe prior response was invalid. Return the complete schema-conforming JSON object only.' : '');
       const user = JSON.stringify({untrusted_data:input.data,...(formatFeedback?{format_validation:formatFeedback}:{})});
-      const inputEstimate = Math.ceil((system.length + user.length) / 2) + 1000;
+      const inputEstimate = Math.ceil((system.length + user.length+(nativeSchema?schemaText.length:0)) / 2) + 1000;
       const ticket = await this.budget.reserve(inputEstimate, input.maxOutputTokens);
       let response: Response;
       try {
