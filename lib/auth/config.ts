@@ -1,5 +1,17 @@
 // Server configuration only. A public/anon key is never substituted with a service key.
 export const accountsEnabled=()=>process.env.READER_ACCOUNTS_ENABLED==='true';
+export const authTestOnly=(env:Record<string,string|undefined>=process.env)=>!!env.READER_AUTH_TEST_EMAIL?.trim();
+export function authEmailAllowed(email:string|undefined|null,env:Record<string,string|undefined>=process.env){
+ const allowed=env.READER_AUTH_TEST_EMAIL?.trim().toLowerCase();
+ return !allowed||email?.trim().toLowerCase()===allowed;
+}
+// Vercel's unique deployment host keeps preview PKCE callbacks on the cookie origin.
+// request.url alone can be normalized to localhost by Next.js.
+export function authSiteOrigin(fallback:string,env:Record<string,string|undefined>=process.env){
+ const url=new URL(env.APP_URL||(env.VERCEL==='1'&&env.VERCEL_URL?'https://'+env.VERCEL_URL:fallback));
+ if(!['https:','http:'].includes(url.protocol)||url.username||url.password)throw Error('AUTH_NOT_CONFIGURED');
+ return url.origin;
+}
 export function authConfiguration(env:Record<string,string|undefined>=process.env){
  const prefixed=!!(env.DAILY_DIGEST_SUPABASE_URL||env.DAILY_DIGEST_SUPABASE_SECRET_KEY);
  const url=prefixed?env.DAILY_DIGEST_SUPABASE_URL:env.SUPABASE_URL||env.NEXT_PUBLIC_SUPABASE_URL;

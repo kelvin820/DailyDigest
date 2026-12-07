@@ -1,11 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {activePlan,canReadDate} from '../lib/reader/access-policy';
-import {safeNext,authConfiguration} from '../lib/auth/config';
+import {safeNext,authConfiguration,authEmailAllowed,authTestOnly,authSiteOrigin} from '../lib/auth/config';
 import {delta,learningRecords,recordsLearning,settingRecords,validRecord,mergeOperations,type Operation} from '../lib/reader/account-records';
 import {emptyLearning,makeCard,setStoryRead} from '../lib/reader/learning';
 import {previewIssue} from '../lib/reader/preview';
 const today='2026-12-06',latest='2026-12-05';
+test('internal email test is server restricted, normalized and separate from public activation',()=>{
+ const env={READER_AUTH_TEST_EMAIL:' Alice@Example.test '};
+ assert.equal(authTestOnly(env),true);
+ assert.equal(authEmailAllowed('ALICE@example.test',env),true);
+ for(const email of [null,undefined,'bob@example.test','alice+other@example.test'])assert.equal(authEmailAllowed(email,env),false);
+ assert.equal(authTestOnly({}),false);assert.equal(authEmailAllowed('bob@example.test',{}),true);
+});
+test('auth return origin uses configured URL or Vercel deployment host, never internal localhost',()=>{
+ assert.equal(authSiteOrigin('http://localhost:3000/auth/callback',{VERCEL:'1',VERCEL_URL:'preview.vercel.app'}),'https://preview.vercel.app');
+ assert.equal(authSiteOrigin('http://localhost:3000',{APP_URL:'https://public.example.test/',VERCEL:'1',VERCEL_URL:'preview.vercel.app'}),'https://public.example.test');
+ assert.equal(authSiteOrigin('http://127.0.0.1:4351/login',{}),'http://127.0.0.1:4351');
+ assert.throws(()=>authSiteOrigin('https://site.test',{APP_URL:'javascript:alert(1)'}));
+ assert.throws(()=>authSiteOrigin('https://site.test',{APP_URL:'https://user:password@site.test'}));
+});
 test('guest latest; free includes today and six preceding Taipei days; paid/admin all past issues',()=>{
  assert.equal(canReadDate('guest',latest,today,latest),true);
  assert.equal(canReadDate('guest','2026-12-04',today,latest),false);

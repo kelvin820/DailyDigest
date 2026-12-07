@@ -8,6 +8,7 @@ import {chromium} from 'playwright';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fixtureQuestions} from '../tests/helpers/quizzes.mjs';
 import {createHash} from 'node:crypto';
+const restricted=process.argv.includes('--test-only');
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const shift=n=>{const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 const template=JSON.parse(await readFile('content/publications/catalog.json','utf8')).releases.at(-1);
@@ -45,13 +46,28 @@ const service=createServer(async(req,res)=>{try{
  }catch(e){json(res,{message:e.message},500);}});
 await new Promise(r=>service.listen(0,'127.0.0.1',r));const dbOrigin='http://127.0.0.1:'+service.address().port,origin='http://127.0.0.1:4351';
 const anon=Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from('{"role":"anon"}').toString('base64url')+'.synthetic';
-const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:'true',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',VERCEL:''},stdio:['ignore','pipe','pipe']});
+const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:'true',READER_AUTH_TEST_EMAIL:restricted?'alice@example.test':'',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',VERCEL:''},stdio:['ignore','pipe','pipe']});
 let logs='',browser;app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 await mkdir('output/accounts-qa',{recursive:true});
 try{
  for(let i=0;;i++){try{if((await fetch(origin+'/login')).ok)break;}catch{}if(i>120)throw Error('APP_START_FAILED '+logs);await delay(250);}
  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
  const contexts=[],errors=[];async function context(id){const c=await browser.newContext({viewport:{width:1280,height:960}});contexts.push(c);if(id)await c.addCookies([{name:'sb-127-auth-token',value:'base64-'+Buffer.from(JSON.stringify(session(id))).toString('base64url'),url:origin,sameSite:'Lax'}]);return c;}
+ if(restricted){
+ const denied=await context(ids.bob);
+ assert.equal((await denied.request.get(origin+'/api/reader/sync')).status(),401,'Existing non-test sessions must not access cloud records');
+ assert.equal((await denied.request.get(origin+'/api/issues/'+shift(-6))).status(),401);
+ const auth=await context(),page=await auth.newPage();await page.goto(origin+'/login');
+ await page.getByText('目前為內部測試，僅開放指定帳號登入。',{exact:true}).waitFor();
+ await page.getByLabel('電子郵件',{exact:true}).fill('bob@example.test');await page.getByRole('button',{name:'寄送登入連結'}).click();
+ await page.getByText('此預備版僅供指定帳號測試。',{exact:true}).waitFor();assert.equal(emails.length,0,'Rejected addresses must not invoke email provider');
+ await page.getByLabel('電子郵件',{exact:true}).fill('ALICE@example.test');await page.getByRole('button',{name:'寄送登入連結'}).click();
+ await page.getByText(/登入信已寄出/).waitFor();assert.equal(emails.length,1);assert.equal(emails[0].body.email,'alice@example.test');assert.equal(new URL(emails[0].redirect).origin,origin);
+ await page.goto(origin+'/auth/callback?code=synthetic&next=%2Faccount');await page.getByRole('heading',{name:'我的 DayDay'}).waitFor();await page.getByText('alice@example.test',{exact:true}).waitFor();
+ assert.equal(new URL(page.url()).origin,origin);await page.getByText(/已同步到帳號/).waitFor();assert.equal((await auth.request.get(origin+'/api/reader/sync')).status(),200);
+ assert.equal((await auth.cookies()).find(c=>c.name==='sb-127-auth-token').httpOnly,true);
+ await writeFile('output/accounts-qa/test-only-report.json',JSON.stringify({passed:true,checks:['non-test login rejected before email','non-test existing session denied','normalized allowed email','PKCE callback and HTTP-only cookie','allowed account sync'],externalEmails:0,productionWrites:0},null,2));console.log('Internal-only account checks passed');
+ }else{
  const guest=await context(),free=await context(ids.alice),paid=await context(ids.paid),expired=await context(ids.expired);
  for(const [c,recent,old]of [[guest,401,401],[free,200,403],[paid,200,200],[expired,200,403]]){
  assert.equal((await c.request.get(origin+'/api/issues/'+today)).status(),200);
@@ -97,5 +113,6 @@ try{
  await login.getByRole('button',{name:'登出這個裝置'}).click();await login.waitForURL(origin+'/');assert.equal((await auth.request.get(origin+'/api/reader/sync')).status(),401);
  await page.screenshot({path:'output/accounts-qa/reader.png',fullPage:false});await pb.goto(origin+'/account');await pb.screenshot({path:'output/accounts-qa/account.png',fullPage:false});
  assert.deepEqual(errors,[]);await rm('output/accounts-qa/failure.txt',{force:true});await writeFile('output/accounts-qa/report.json',JSON.stringify({passed:true,checks:['guest/free/paid/expired access','direct PDF protected','owner binding and CSRF','reject self-upgrade','one guest reader','two-device reads, vocabulary and quizzes','deletion tombstones','offline merge','account isolation','email PKCE callback and HTTP-only session','explicit guest import after successful cloud pull','recent browsing history','logout'],externalEmails:0,productionWrites:0},null,2));console.log('Account browser/API checks passed');
+ }
 }catch(e){await writeFile('output/accounts-qa/failure.txt',String(e.stack));throw e;}
 finally{if(browser)await browser.close();app.kill();service.closeAllConnections();await new Promise(r=>service.close(r));await writeFile('output/accounts-qa/app.log',logs);}

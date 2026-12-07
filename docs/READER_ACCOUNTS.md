@@ -2,7 +2,43 @@
 
 ## Status
 Implemented on `codex/reader-accounts`; not enabled in the public deployment yet.
-`READER_ACCOUNTS_ENABLED` defaults to false. Do not switch it on until the additive
+Production Supabase tables/RLS/RPC were installed on 2026-12-06 in
+`supabase-dayday-dailidigest` (`oaeihtxvtljnpzuxqtvc`). The dashboard verified
+both reader tables, two own-user SELECT policies, RLS enabled, authenticated
+INSERT/entitlement UPDATE/RPC execution denied, and service-role RPC execution allowed.
+The production Site URL is now `https://daily-digest-wine-two.vercel.app`.
+Allowed callbacks are its exact `/auth/callback` and `/auth/callback?next=**`.
+No issue content or PDF was regenerated or republished.
+
+Source commit `dab1daf` passed 196 unit tests, the isolated two-device browser/API
+flow (including quizzes, consented guest import and recent views), and PostgreSQL
+RLS/RPC checks. Vercel preview `dpl_7NtyEm9VF96Eq6zpYPavWdgHWEYW` is READY
+at `https://daily-digest-eeznbpu8q-ckm13.vercel.app`, protected by Vercel login.
+The public domain remained on `dpl_125GWCihKu7nAaabQq7KYNR38Nc8`.
+
+Custom SMTP is OFF. The owner confirmed there is no existing email service or
+custom domain, and requested help setting up sending. Marketplace discovery
+returned Resend; its Free plan requires an owned, verified domain. No email
+integration, paid plan or domain purchase has been provisioned yet. The owner
+explicitly deferred domain purchase on 2026-12-06 and asked to finish other
+work first. Resend still requires a domain; the owner has not selected Gmail
+as an alternative. Do not purchase a domain, provision Resend, switch to Gmail,
+or ask for the domain decision again unless the owner resumes it.
+
+On 2026-12-07 the owner authorized an internal email test using their own address.
+The dashboard confirms that address is the Supabase organization's owner, so it
+is eligible for default SMTP delivery. This does not configure Gmail as a sender.
+`READER_AUTH_TEST_EMAIL` restricts both sending and verified reader sessions to
+one server-configured address; other addresses never reach the email provider.
+Use it only with `READER_ACCOUNTS_ENABLED=true` on an isolated Preview deployment.
+Keep Production unchanged, and allow only the exact Preview callback hostname
+in Supabase. The unique Vercel deployment URL supplies the callback origin when
+APP_URL is absent, preventing Next's internal localhost URL from leaking into redirects.
+198 unit tests, build/type checking, lint, the complete isolated browser/API flow,
+and an additional restricted-email browser flow passed before the real test.
+Actual delivery and the owner's email-link confirmation remain separate acceptance steps.
+
+`READER_ACCOUNTS_ENABLED` defaults to false. Do not switch Production on until the additive
 migration, production Auth return URL, email provider and a real email sign-in have
 been verified. Test reports are in `output/accounts-qa/`. Never describe the isolated
 Auth mock as a delivered production email or an actual paid subscription.
@@ -80,11 +116,17 @@ leave pending data on the device. Guest reads never request Auth or write cloud 
 - SQL: npm install --prefix output/accounts-sql-runtime --no-audit --no-fund @electric-sql/pglite
   then node scripts/qa-reader-accounts-sql.mjs. Runs the actual migration, RLS and RPC
   in isolated PostgreSQL WASM; does not use production credentials.
+- Internal email restriction: node scripts/qa-reader-accounts.mjs --test-only.
+  Uses synthetic addresses and verifies rejection before sending, existing-session
+  denial, permitted PKCE login and cloud sync. No external emails or production writes.
 - Reports/screenshots: output/accounts-qa/. A real Supabase email test remains separate.
 
 ## Known limits / next work
-- Actual SMTP/redirect settings and schema installation need authenticated Supabase
-  dashboard/editor access. Until verified, keep the production flag off.
+- Production schema/RLS and return URLs are installed and verified; actual email
+  delivery remains unverified while domain purchase is deferred and the sending
+  method remains undecided. Keep the
+  production flag off. Public registration, cloud sign-in acceptance and paid
+  checkout must not be claimed as active.
 - Billing, account deletion/export and subscription management are not implemented.
 - Last change wins for the same individual card/review/quiz item; unrelated items
   merge. A reader's client clock is not a payment or authorization signal.
