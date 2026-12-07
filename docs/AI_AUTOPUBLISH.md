@@ -2,6 +2,14 @@
 
 目標是 AI 自行完成每日四故事、十二篇分級稿、十二圖、三十六題與六份兩頁 PDF。人工選題是覆蓋選項，不是每日必備步驟。保留 alternating-v4 與全部既有讀者／會員／分享功能。
 
+## 正式發布
+
+應用提交 `a2dc373` 已於 2026-12-07 完成 Production Turbopack 建置（38 steps／5 workflows），部署 `daily-digest-m5jmfqh08-ckm13.vercel.app`，ID `dpl_3AWz3udokExn9sPuCxAZpeoPEQmm`，並 promote 至 https://daily-digest-wine-two.vercel.app 。正式首頁、About、會員入口 HTTP 200，未登入編輯室 API 401。公開狀態 API 確認 12/07 原刊仍於 16:14 發布、12／12／36／6 且六份兩頁，未重寫；12/08 為 not_due、截止台北 12:00。
+
+Production build 只讀稽核確認 12/08 autoEnabled=true、06:30 研究、09:00 鎖題、12:00 發布，Gemini 備援仍為 gemini-3.6-flash；每日、每週單字與十五分鐘巡檢 Cron 均保留。證據 `.runtime/ai-release-{deploy,build,promote}.log`。
+
+本對話已建立 ACTIVE 的 Codex 每日 11:10 預警（`109fde7e-f47f-479d-984b-7e46dea23c66`）及 12:10 出刊核對（`8b6c558e-af41-471c-81b4-3dac706d1c9d`），從 12/08 起，只讀出刊狀態；連續七期完整準時才停用。這是此裝置的 Codex Scheduled 排程，未新增電子郵件服務。七天驗收尚未達成。
+
 ## 時程與選題
 
 - 每日 Workflow 在台北 00:00 由原 Cron 建立；06:30 研究候選，09:00 鎖題，12:00 發布。研究時間從選題截止前 150 分鐘推算，自訂時程仍保留。

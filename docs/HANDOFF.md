@@ -1,5 +1,7 @@
 # Daily Digest 接手入口
 
+2026-12-07 正式上線：`a2dc373` 的完整 AI 主流程已通過 Production Turbopack build 並 promote，正式域名為 https://daily-digest-wine-two.vercel.app ，部署 `daily-digest-m5jmfqh08-ckm13.vercel.app`。已核對明日自動 06:30／09:00／12:00 時程及三個 Cron，保留舊刊與帳號／owner 保護；Codex 11:10 預警與 12:10 核對已建立。證據及尚未完成的真實七天驗收見 [AI 出刊流程](AI_AUTOPUBLISH.md)。下方「尚未部署」為本日較早施工歷史，以本段為準。
+
 2026-12-07 AI 全流程改善：已整合正式 `4584b0d` 的會員與 owner 保護。加入 06:30 提早研究、09:00 沿用有效候選、頭條先決、兩個獨立故事併行與提前配圖、局部段落／題目修復、用途耗時記錄及公開出刊狀態。222 項全套測試與 62 項最後針對性回歸通過；真實 Next／Workflow／Chrome PDF 的 AI 無手選隔離流程已成功恢復並發布。部署與每日驗收以 [AI 出刊流程](AI_AUTOPUBLISH.md) 及本輪最後紀錄為準；不可把合成時鐘驗收當作真實準時。
 
 2026-12-07 AI 自動出刊施工：修正四篇 AI 選題被誤認為手選的判斷，加入三輪修稿失敗後的單故事自動替補，保留其餘成功稿件與全部付費檢查點；同時接入背景 step 與出刊巡檢。205 項測試、型別、修改範圍 lint 及完整 Webpack 建置通過；工作樹 junction 導致預設 Turbopack root 解析失敗，雲端建置仍待驗收。規則與限制見 [AI 卡稿替補](AUTOMATIC_PUBLICATION_RECOVERY.md)。此批尚未部署，不能宣稱連續準時出刊已完成。
