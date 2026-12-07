@@ -14,7 +14,17 @@ The owner's next About revision adds “每天四個故事，看懂天下事” 
 after the opening introduction, followed by the four supplied editorial slots:
 major news, surprising discoveries/animals/inventions, people/culture/life,
 and a flexible final choice. This is reader-facing copy; it does not regenerate
-content or change the selection pipeline. Deployment of this addition is pending.
+content or change the selection pipeline. Source `e888f7f` preserves the newer
+released quiz repair `3cc63ed` and is on GitHub main. The staged Production build
+`dpl_DRWzMjVYbT5AaEdQNGvcrdF7K7G4` was verified and promoted; the final matching
+Git-main build is READY on the public hostname as
+`dpl_99m6RCy9SMZe85cbNnWJka8ALjAn`
+(`daily-digest-q31yqone6-ckm13.vercel.app`). 207 unit tests, production build/type
+checking, About lint and the isolated desktop/mobile information-page checks
+passed. The live About page was inspected in the browser; the final deployment's
+10-minute error-log query returned zero records. Existing account restrictions
+and payment availability are unchanged. Google sign-in was discussed as a
+recommendation only; no OAuth configuration or login-flow change was made.
 
 The authorized revision `cf41463b28f238e481c98af4653b02bce6be9a25` is now on
 GitHub `main` and `codex/reader-accounts`. It includes the latest released
