@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {acknowledgeBackfillUsage,retryTransientWebJob} from '../lib/editorial/usage-recovery';
+import {acknowledgeBackfillUsage,retryTransientWebJob,resumeBudgetBlockedWebJob} from '../lib/editorial/usage-recovery';
 import {webBudget} from '../lib/editorial/web-budget';
 import {WEB_PREFIX,type DocumentStore} from '../lib/editorial/web-store';
 import {campaignKey,type BackfillCampaign} from '../lib/editorial/backfill';
@@ -38,6 +38,14 @@ test('transient recovery caps attempts and safely resumes an acknowledged intent
  const resumed=await retryTransientWebJob(store,job.id);assert.equal(resumed.modelRecoveryCounts?.['timed-out-step'],1);assert.equal(resumed.modelRecoveryPending,undefined);
  resumed.status='needs_attention';resumed.error='MODEL_TIMEOUT_OR_NETWORK';resumed.activeStep='timed-out-step';resumed.modelRecoveryCounts!['timed-out-step']=2;rows.set(jobKey(job.id),resumed);
  assert.equal((await retryTransientWebJob(store,job.id)).status,'needs_attention');
+});
+
+test('budget resume retains ledger totals, refuses unresolved requests and never silently increases limits',async()=>{
+ const {rows,store,job,key,ledger}=await interrupted();job.error='BUDGET_EXCEEDED';rows.set(jobKey(job.id),job);
+ assert.equal((await resumeBudgetBlockedWebJob(store,job.id)).status,'needs_attention');
+ ledger.reservations[0].status='settled';ledger.tokens=999999;rows.set(key,ledger);assert.equal((await resumeBudgetBlockedWebJob(store,job.id)).status,'needs_attention');
+ ledger.tokens=44000;rows.set(key,ledger);const resumed=await resumeBudgetBlockedWebJob(store,job.id);assert.equal(resumed.status,'pending');assert.equal(resumed.activeStep,null);
+ assert.deepEqual(await store.get(key),ledger);assert.deepEqual(resumed.editions,job.editions);assert.deepEqual(resumed.pdfs,job.pdfs);
 });
 test('explicit continuation retains unknown charges, tokens and calls, and never acknowledges a later unknown request',async()=>{
  const rows=new Map<string,unknown>(),store:DocumentStore={async get<T>(key:string){return structuredClone(rows.get(key) as T??null);},async create(key,value){if(rows.has(key))return false;rows.set(key,structuredClone(value));return true;},async compare(key,version,value){if((rows.get(key) as {version:number})?.version!==version)return false;rows.set(key,structuredClone(value));return true;},async list<T>(prefix:string){return [...rows].filter(([key])=>key.startsWith(prefix)).map(([,v])=>structuredClone(v) as T);}};

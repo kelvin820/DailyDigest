@@ -7,6 +7,19 @@ import {randomUUID} from 'node:crypto';
 import {taipeiDate} from '../content/metrics';
 type Usage={version:number;calls:number;tokens:number;spent:number;reservations:{id:string;jobId:string;status:string;tokens:number;cost:number;at:string;acknowledgedAt?:string;acknowledgement?:{notes:string;actor:string}}[]};
 export const transientModelError=(error:string|null)=>!!error&&/^(MODEL_TIMEOUT_OR_NETWORK|MODEL_HTTP_(?:408|500|502|503|504))$/.test(error);
+// Called only by the authenticated owner resume action after a configuration change.
+export async function resumeBudgetBlockedWebJob(store:DocumentStore,id:string){
+ const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
+ if(job.status!=='needs_attention'||job.error!=='BUDGET_EXCEEDED'||job.campaignId||job.lease&&job.lease.expiresAt>Date.now())return job;
+ const day=job.activeUsageDay??taipeiDate(new Date(job.updatedAt)),ledger=await store.get<Usage>(WEB_PREFIX+'usage:'+day);
+ if(!ledger||ledger.reservations.some(r=>r.jobId===id&&(r.status==='reserved'||r.status==='unknown'&&!r.acknowledgedAt)))return job;
+ const limit=(key:string,fallback:number)=>Number(process.env[key])>0?Number(process.env[key]):fallback;
+ if(ledger.calls>=limit('MAX_MODEL_CALLS',100)||ledger.tokens>=limit('MAX_MODEL_TOKENS',200000)||ledger.spent>=limit('DAILY_BUDGET_USD',2))return job;
+ // Web budget rejection occurs before HTTP: no unknown ticket may be discarded.
+ const step=job.activeStep,output={day,step,calls:ledger.calls,tokens:ledger.tokens,spent:ledger.spent,tokenLimit:limit('MAX_MODEL_TOKENS',200000)};
+ job.checkpoints['budget-resume:'+hash(output)]={status:'success',inputHash:hash({id,step}),output,outputHash:hash(output)};
+ job.activeStep=null;job.status='pending';job.error=null;job.events.push({at:new Date().toISOString(),message:'管理員已調整預算設定，保留全部用量與成功稿件，只續作未完成步驟'});await saveJob(store,job);return job;
+}
 export async function retryTransientWebJob(store:DocumentStore,id:string){
  const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status!=='needs_attention'||!transientModelError(job.error)||!job.activeStep||job.lease&&job.lease.expiresAt>Date.now())return job;
