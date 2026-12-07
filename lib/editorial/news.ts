@@ -286,6 +286,7 @@ Use exact field names id, faithful, evidenceSupportsHook, studentSuitable, roles
   }
   eligible.sort((a,b)=>(b.score??0)-(a.score??0));
   round.recommendations=selectStoryMix(eligible,date,pinned.map(c=>c.id));round.recommendedIds=round.recommendations.map(r=>r.id);
+  round.selectionAudit=eligible.map(c=>({id:c.id,selected:round.recommendedIds.includes(c.id),reason:round.recommendedIds.includes(c.id)?'入選 '+round.recommendations!.find(r=>r.id===c.id)!.role+'；重要性 '+c.angle!.ratings.importance+'／關注度 '+(c.attention?.score??'未建立跨媒體群'):'已查證候補；頭條先按重要性與關注度決定，其餘席位綜合亮點、題材與來源多樣性，並排除重複事件。'}));
   // Keep the best mix plus a publisher-balanced set of useful replacements.
   const recommended=round.recommendedIds.map(id=>eligible.find(c=>c.id===id)!);
   const kept=pinned.map(p=>eligible.find(c=>c.id===p.id));

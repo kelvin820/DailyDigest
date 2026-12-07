@@ -1,5 +1,5 @@
 import {sleep} from 'workflow';
-import {advanceEditionStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,manualPublicationPdfStep,finishManualPublicationStep,failManualPublicationStep,repairDailyQuizzesStep} from './steps';
+import {advanceEditionStep,collectStoriesStep,loadDailyStep,researchDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,manualPublicationPdfStep,finishManualPublicationStep,failManualPublicationStep,repairDailyQuizzesStep} from './steps';
 
 async function prepareDailyQuizzes(id:string){
  for(let i=0;i<48;i++){
@@ -15,6 +15,12 @@ export async function generateEditionWorkflow(id:string){
  let pdfRetries=0,formatRetries=0;
  for(let i=0;i<100;i++){
   const state=await advanceEditionStep(id);
+  if(state.storyTasks){
+   // Separate persisted jobs isolate checkpoints and unknown usage. Two at a
+   // time bounds the shared model/image provider pressure.
+   for(let offset=0;offset<state.storyTasks.length;offset+=2)await Promise.all(state.storyTasks.slice(offset,offset+2).map(child=>generateEditionWorkflow(child)));
+   await collectStoriesStep(id);continue;
+  }
   if(state.status==='needs_review')return state;
   if(state.status==='needs_attention'){
    if(state.error?.startsWith('PDF_')&&pdfRetries++<2){await sleep('10s');continue;}
@@ -29,6 +35,7 @@ export async function dailyEditionWorkflow(date:string){
  'use workflow';
  try{
   const plan=await loadDailyStep(date);if(!plan.enabled)return {status:'disabled'};
+  await sleep(new Date(plan.researchAt));await researchDailyStep(date);
   await sleep(new Date(plan.prepareAt));
   let selected:Awaited<ReturnType<typeof prepareDailyStep>>|undefined;
   for(let retry=0;retry<3;retry++){try{selected=await prepareDailyStep(date);break;}catch(error){if(String(error).includes('MODEL_RATE_LIMITED')&&retry<2)await sleep('1m');else if(String(error).includes('MODEL_SCHEMA_INVALID')&&retry===0)await sleep('10s');else throw error;}}

@@ -56,8 +56,8 @@ test('daily scheduling uses saved manual choices, otherwise LLM choices; an exis
  for(const manual of [true,false]){
   const store=new Memory(),round=await readyRound(store),ids=round.candidates.slice(5,9).map(c=>c.id);
   await selectNews(store,today(),round.id,manual?ids:ids.slice(0,2));
-  let refreshes=0;const plan=await prepareScheduledJob(store,today(),{refresh:async()=>{refreshes++;return readyRound(store);}});assert.equal(refreshes,manual?0:1);assert.equal(plan.skip,false);if(plan.skip)throw Error('Unexpected skip');
-  const job=(await store.get<WebJob>(jobKey(plan.id)))!;assert.equal(job.input.kind,'news');if(job.input.kind==='news')assert.equal(job.input.autoSelect,!manual);assert.deepEqual(job.intakeCandidates!.map(c=>c.id),manual?ids:round.recommendedIds);assert.equal(job.execution,'workflow');assert.equal(job.usage.calls,0);
+  let refreshes=0;const plan=await prepareScheduledJob(store,today(),{refresh:async()=>{refreshes++;return readyRound(store);}});assert.equal(refreshes,0);assert.equal(plan.skip,false);if(plan.skip)throw Error('Unexpected skip');
+  const job=(await store.get<WebJob>(jobKey(plan.id)))!;assert.equal(job.input.kind,'news');if(job.input.kind==='news')assert.equal(job.input.autoSelect,!manual);if(manual)assert.deepEqual(job.intakeCandidates!.map(c=>c.id),ids);else assert.ok(ids.slice(0,2).every(id=>job.intakeCandidates!.some(c=>c.id===id)));assert.equal(job.execution,'workflow');assert.equal(job.usage.calls,0);
   job.status='needs_attention';job.activeStep='unknown-paid-request';store.rows.set(jobKey(job.id),job);
   const resumed=await prepareScheduledJob(store,today());assert.equal(resumed.skip,false);if(!resumed.skip)assert.equal(resumed.id,job.id);
  }
@@ -71,7 +71,7 @@ test('four saved AI choices remain automatic and do not acquire a manual hold at
  process.env.LLM_API_KEY='synthetic';const store=new Memory(),round=await readyRound(store);
  await selectNews(store,today(),round.id,round.recommendedIds,'llm');
  let refreshes=0;const result=await prepareScheduledJob(store,today(),{refresh:async()=>{refreshes++;return readyRound(store);}});
- assert.equal(refreshes,1);assert.equal(result.skip,false);if(result.skip)throw Error('Unexpected skip');
+ assert.equal(refreshes,0);assert.equal(result.skip,false);if(result.skip)throw Error('Unexpected skip');
  const job=(await store.get<WebJob>(jobKey(result.id)))!;
  assert.equal(job.input.kind,'news');if(job.input.kind==='news')assert.equal(job.input.autoSelect,true);
  assert.equal((await store.get<NewsPlan>(newsPlanKey(today())))!.selectedBy,'llm');

@@ -10,6 +10,7 @@ import {refreshNewsRound,selectNews,replaceNewsStory} from '../../../../lib/edit
 import {createWebJob,jobKey,releaseKey} from '../../../../lib/editorial/web-jobs';
 import type {WebJob,WebRelease} from '../../../../lib/editorial/web-types';
 import {completedArticleCount} from '../../../../lib/editorial/article-progress';
+import {storyProgress} from '../../../../lib/editorial/story-tasks';
 import {startEdition,startDaily} from '../../../../lib/editorial/background';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -26,10 +27,11 @@ const schema=z.discriminatedUnion('action',[
 ]);
 async function state(date:string){
  const store=documentStore(),[settings,plan]=await Promise.all([getNewsSettings(store),store.get<NewsPlan>(newsPlanKey(date))]);
- const [round,job,release]=await Promise.all([plan?.roundId?store.get<NewsRound>(newsRoundKey(plan.roundId)):null,plan?.jobId?store.get<WebJob>(jobKey(plan.jobId),['id','status','error','facts','editions','imageStates','pdfs','events']):null,store.get<WebRelease>(releaseKey(date),['jobId'])]);const published=!!release;
+ const [round,job,release]=await Promise.all([plan?.roundId?store.get<NewsRound>(newsRoundKey(plan.roundId)):null,plan?.jobId?store.get<WebJob>(jobKey(plan.jobId),['id','status','error','facts','editions','imageStates','pdfs','events','storyTasks']):null,store.get<WebRelease>(releaseKey(date),['jobId'])]);const published=!!release;
+ const children=job?.storyTasks&&!job.editions.length?await storyProgress(store,job):null;
  const saved=job&&!job.editions.length?await store.get<Pick<WebJob,'checkpoints'>>(jobKey(job.id),['checkpoints']):null;
  const progress=job?{id:job.id,status:job.status,error:job.error,facts:job.facts.length,articles:completedArticleCount({...job,checkpoints:saved?.checkpoints}),imagesDone:Object.values(job.imageStates??{}).filter(v=>v==='done').length,imagesFailed:Object.values(job.imageStates??{}).filter(v=>v==='failed').length,pdfs:job.pdfs.length,lastEvent:published?'已發布，讀者可下載正式 PDF。':job.events.at(-1)?.message}:null;
- return {settings,plan,round:newsRoundView(round),published,progress,sources:newsSources.map(({id,name,categories})=>({id,name,categories})),topics:newsTopics};
+ return {settings,plan,round:newsRoundView(round),published,progress:progress&&children?{...progress,...children}:progress,sources:newsSources.map(({id,name,categories})=>({id,name,categories})),topics:newsTopics};
 }
 export async function GET(req:Request){try{
  await requireEditor();const query=new URL(req.url).searchParams,date=z.iso.date().parse(query.get('date')||taipeiDate());

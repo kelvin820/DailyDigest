@@ -1,5 +1,7 @@
 # Daily Digest 接手入口
 
+2026-12-07 AI 全流程改善：已整合正式 `4584b0d` 的會員與 owner 保護。加入 06:30 提早研究、09:00 沿用有效候選、頭條先決、兩個獨立故事併行與提前配圖、局部段落／題目修復、用途耗時記錄及公開出刊狀態。222 項全套測試與 62 項最後針對性回歸通過；真實 Next／Workflow／Chrome PDF 的 AI 無手選隔離流程已成功恢復並發布。部署與每日驗收以 [AI 出刊流程](AI_AUTOPUBLISH.md) 及本輪最後紀錄為準；不可把合成時鐘驗收當作真實準時。
+
 2026-12-07 AI 自動出刊施工：修正四篇 AI 選題被誤認為手選的判斷，加入三輪修稿失敗後的單故事自動替補，保留其餘成功稿件與全部付費檢查點；同時接入背景 step 與出刊巡檢。205 項測試、型別、修改範圍 lint 及完整 Webpack 建置通過；工作樹 junction 導致預設 Turbopack root 解析失敗，雲端建置仍待驗收。規則與限制見 [AI 卡稿替補](AUTOMATIC_PUBLICATION_RECOVERY.md)。此批尚未部署，不能宣稱連續準時出刊已完成。
 
 2026-12-07 接手盤點：GitHub `main`、`codex/story-selection-integration` 與本機 HEAD 均為 `d69dbb808830ff478a3aefd49c932d2287a890d8`。正式域名經 Vercel CLI/API 唯讀查核，指向 READY 的 `daily-digest-nwo5fz936-ckm13.vercel.app`（`dpl_238DgihBL5HfFyc4XZsdJHghegFq`，來源 `main@d69dbb8`）。連接器回 403/404，改用現有 CLI 授權成功核對；沒有重新部署。主目錄仍在 compact-reading-preview，reader-accounts 工作樹保留，未切換或合併其他分支。

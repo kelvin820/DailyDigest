@@ -14,7 +14,7 @@ import sharp from 'sharp';
 import {PDFDocument} from 'pdf-lib';
 import {verifySharingPrint} from './qa-sharing-print.mjs';
 const base=JSON.parse(await readFile('content/publications/catalog.json','utf8')).packets.find(p=>p.id==='2026-11-19-r5');
-const apiOnly=process.argv.includes('--api-only'),serveOnly=process.argv.includes('--serve');
+const apiOnly=process.argv.includes('--api-only'),serveOnly=process.argv.includes('--serve'),automatic=process.env.DD_QA_AUTOMATIC==='1';
 if(process.env.DD_QA_CLOUD==='1'){
  assert.ok(apiOnly,'Cloud verification requires API-only mode');
  const {default:serverChromium}=await import('@sparticuz/chromium');
@@ -55,7 +55,7 @@ import https from 'node:https';import dns from 'node:dns/promises';import {syncB
 const OriginalDate=Date,clockOffset=${Date.parse(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T14:00:00+08:00')-Date.now()};function TestDate(...args){if(!new.target)return new OriginalDate(OriginalDate.now()+clockOffset).toString();return args.length?new OriginalDate(...args):new OriginalDate(OriginalDate.now()+clockOffset);}TestDate.prototype=OriginalDate.prototype;TestDate.now=()=>OriginalDate.now()+clockOffset;TestDate.parse=OriginalDate.parse;TestDate.UTC=OriginalDate.UTC;globalThis.Date=TestDate;
 const base=${JSON.stringify(base)},image=${JSON.stringify(fixtureImage.toString('base64'))},sheet=${JSON.stringify(fixtureSheet.toString('base64'))},hosts=['feeds.bbci.co.uk','www.bbc.com','www.bbc.co.uk','www.theguardian.com','www.smithsonianmag.com','globalvoices.org','www.snexplores.org','www.sciencenews.org','news.mongabay.com','feeds.feedburner.com','focustaiwan.tw','www.focustaiwan.tw'];
 const oldLookup=dns.lookup,oldRequest=https.request,realFetch=globalThis.fetch;
-let rateLimitRejected=false,networkRejected=false;
+let rateLimitRejected=false,networkRejected=false,rejectedStory;
 dns.lookup=async function(host,...args){if(hosts.includes(host))return [{address:'93.184.216.34',family:4}];return oldLookup.call(this,host,...args);};
 const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 https.request=function(input,options,callback){const u=new URL(input),host=options?.headers?.Host||u.hostname;if(!hosts.includes(host))return oldRequest.call(this,input,options,callback);const emitter=new EventEmitter();emitter.end=()=>queueMicrotask(()=>{
@@ -81,7 +81,7 @@ globalThis.fetch=async function(input,init){const url=String(input);
   }else{
    const edition=system.match(/Audience edition: ([a-z]+)/)?.[1],index=base.facts.findIndex(f=>f.claims.some(c=>c.text===data.fact.claims[0].text));
    if(edition){type='write';const article=base.editions.find(i=>i.edition===edition).articles[Math.max(0,index)];result={headline:article.headline,body_paragraphs:article.bodyParagraphs,vocabulary:article.vocabulary,used_claim_ids:data.fact.claims.filter(c=>c.must_keep).map(c=>c.claim_id),omitted_optional_claim_ids:[],editorial_flags:[],...(system.includes('Also return quiz:')?{quiz:fixtureQuestions(article)}:{})};}
-   else{type='review';if(!rateLimitRejected){rateLimitRejected=true;await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type:'rateLimits'})});return Response.json({error:'synthetic rate limit'},{status:429,headers:{'retry-after':'0'}});}if(!networkRejected){networkRejected=true;await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type:'networkFailures'})});throw Error('SYNTHETIC_NETWORK_FAILURE');}result={factual_status:'pass',level_fit:'suitable',suitability:'pass',issues:[],publish_recommendation:'pass',...(system.includes('Also return quiz_status')?{quiz_status:'pass',quiz_issues:[]}:{})};}
+   else{type='review';if(!rateLimitRejected){rateLimitRejected=true;await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type:'rateLimits'})});return Response.json({error:'synthetic rate limit'},{status:429,headers:{'retry-after':'0'}});}if(!networkRejected){networkRejected=true;await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type:'networkFailures'})});throw Error('SYNTHETIC_NETWORK_FAILURE');}rejectedStory??=data.fact.story_id;const reject=${automatic}&&data.fact.story_id===rejectedStory&&data.target==='A2';result={factual_status:reject?'needs_revision':'pass',level_fit:'suitable',suitability:'pass',issues:reject?[{severity:'major',span:'synthetic unresolvable text',reason:'Injected rejection',claim_ids:[],suggested_action:'replace'}]:[],publish_recommendation:reject?'revise':'pass',...(system.includes('Also return quiz_status')?{quiz_status:'pass',quiz_issues:[]}:{})};}
   }
   await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type})});return Response.json({id:'synthetic-news',usage:{prompt_tokens:100,completion_tokens:100},choices:[{finish_reason:'stop',message:{content:JSON.stringify(result)}}]});
  }return realFetch(input,init);
@@ -92,7 +92,25 @@ try{
  for(let i=0;;i++){if(app.exitCode!==null)throw Error('APP_EXITED:'+logs);try{if((await fetch(origin+'/login')).ok)break;}catch{}if(i>100)throw Error('START_FAILED');await delay(200);}
  if(serveOnly){console.log('Synthetic editorial preview ready: '+origin+'/editor');console.log('Test-only password: synthetic-news-editor-password-for-qa');await new Promise(resolve=>process.once('SIGINT',resolve));}
  else{
- if(process.env.DD_QA_SHARING_ONLY==='1'){
+ if(automatic){
+  const auth=editorOwnerCookie(origin);let cookie=auth.name+'='+auth.value;
+  const call=async(data)=>{const r=await fetch(origin+'/api/editorial/news',{method:'POST',headers:{origin,cookie,'Content-Type':'application/json'},body:JSON.stringify(data)});assert.ok(r.ok,await r.clone().text());return r.json();};
+  const login=await fetch(origin+'/api/editorial/session',{method:'POST',headers:{origin,cookie,'Content-Type':'application/json'},body:JSON.stringify({secret:'synthetic-news-editor-password-for-qa'})});assert.equal(login.status,200);cookie+='; '+login.headers.get('set-cookie').split(';')[0];
+  await call({action:'schedule',issueDate:today});
+  let release,job;
+  for(let i=0;i<240;i++){
+   release=rows.get('dayday:web:v1:release:'+today);const plan=rows.get('dayday:web:v1:news:plan:'+today);job=plan?.jobId?rows.get('dayday:web:v1:job:'+plan.jobId):null;
+   if(release)break;
+   if(plan?.error&&job?.status==='needs_attention')throw Error('AUTOMATIC_FAILED:'+plan.error+' '+job.error);
+   await delay(1500);
+  }
+  assert.ok(release,'automatic workflow did not publish');assert.equal(job.input.autoSelect,true);assert.equal(job.storyReplacements.length,1);assert.ok(Object.keys(job.storyTasks).length>=5);assert.equal(release.editions.flatMap(e=>e.articles).length,12);assert.equal(Object.values(release.quizzes).reduce((n,q)=>n+q.questions.length,0),36);assert.equal(release.pdfs.length,6);assert.equal(counts.select,9);
+  for(const pdf of release.pdfs){const key=[...files.keys()].find(k=>k.endsWith(pdf.path));assert.ok(key,'PDF upload missing');assert.equal((await PDFDocument.load(files.get(key))).getPageCount(),2);}
+  for(const e of release.editions)for(const a of e.articles){const asset=rows.get('dayday:web:v1:asset:'+a.image.assetId);assert.equal(asset.jobId,job.id);}
+  const status=await fetch(origin+'/api/publication-status?date='+today).then(r=>r.json());assert.equal(status.status,'published');assert.deepEqual(status.counts,{articles:12,images:12,questions:36,pdfs:6,twoPagePdfs:6});
+  console.log('PASS: AI-only scheduling, one shortlist, two concurrent story jobs, rejected-story replacement, transient recovery, twelve images, thirty-six questions and six real two-page PDFs published');
+  await writeFile('output/news-workflow/automatic-proof.json',JSON.stringify({status,counts,replacements:job.storyReplacements,childJobs:Object.keys(job.storyTasks).length},null,2));
+ }else if(process.env.DD_QA_SHARING_ONLY==='1'){
   pdfUploadRejectedOnce=true;finalPdfRejectedOnce=true;
   const release={version:1,jobId:randomUUID(),fingerprint:'f'.repeat(64),issueDate:today,createdAt:new Date().toISOString(),releasedAt:new Date().toISOString(),approvalMethod:'scheduled_auto',pdfs:[],editions:base.editions.map(e=>({...structuredClone(e),issueDate:today,reviewCopy:false,isDemo:false,publishedAt:today+'T04:00:00Z'}))};
   rows.set('dayday:web:v1:release:'+today,release);browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.addCookies([editorOwnerCookie(origin)]);

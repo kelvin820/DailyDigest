@@ -21,7 +21,7 @@ export async function inspectPublication(store:DocumentStore,date:string,service
  // No second execution can be started when state is unknown or a live lease exists.
  if(!['none','failed','cancelled','canceled','completed'].includes(status))return finish('blocked','WORKFLOW_STATUS_UNKNOWN');
  if(job?.lease&&job.lease.expiresAt>now)return finish('running');
- if(now>deadline+3600000)return finish('missed_deadline','RECOVERY_WINDOW_EXPIRED');
+ if(now>Date.parse(date+'T23:59:59.999+08:00'))return finish('missed_deadline','RECOVERY_WINDOW_EXPIRED');
  if((prior?.attempts??0)>=2)return finish(now>=deadline?'missed_deadline':'blocked','WATCHDOG_RETRY_LIMIT');
  if(job?.status==='needs_attention'){
   if(transientModelError(job.error)){

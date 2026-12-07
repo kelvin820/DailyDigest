@@ -7,6 +7,8 @@ import {createWebJob,advanceWebJob,retryAutomaticNewsStory,jobKey,releaseKey,job
 import {publishScheduledJob} from '../lib/editorial/news-schedule';
 import {defaultNewsSettings,newsRoundKey,newsPlanKey,emptyNewsPlan,type NewsRound,type NewsCandidate} from '../lib/editorial/news-config';
 import {inspectPublication} from '../lib/editorial/publication-watchdog';
+import {prepareStoryTasks,collectStoryTasks,storyProgress} from '../lib/editorial/story-tasks';
+import {produceEditions} from '../lib/pipeline/editorial';
 import {WEB_PREFIX,type DocumentStore} from '../lib/editorial/web-store';
 import type {WebJob,Checkpoint} from '../lib/editorial/web-types';
 import type {TextModelProvider} from '../lib/providers/text';
@@ -120,4 +122,38 @@ test('an interrupted replacement is replayable and a failed daily workflow is re
  const recovered=(await store.get<WebJob>(jobKey(id)))!;
  assert.equal(recovered.status,'pending');assert.equal(recovered.storyReplacements!.length,1);assert.deepEqual(recovered.usage,job.usage);
  assert.equal((await inspectPublication(store,job.issueDate,services)).status,'running');assert.equal(starts,1);
+});
+
+test('independent story jobs preserve reusable checkpoints and aggregate usage exactly once across two concurrent workers',async()=>{
+ const {store,id,facts}=await setup(),children=(await prepareStoryTasks(store,id))!;
+ assert.equal(children.length,4);assert.deepEqual(await prepareStoryTasks(store,id),children);
+ let calls=0;
+ const provider:TextModelProvider={async generateStructured(r){calls++;const d=r.data as {fact:typeof facts[number]},index=facts.findIndex(f=>f.story_id===d.fact.story_id)%4,edition=r.system.match(/Audience edition: ([a-z]+)/)?.[1],a=packet.editions.find(e=>e.edition===edition)?.articles[index];
+  return {data:r.schema.parse(r.task==='review'?{factual_status:'pass',level_fit:'suitable',suitability:'pass',issues:[],publish_recommendation:'pass',quiz_status:'pass',quiz_issues:[]}:{headline:a!.headline,body_paragraphs:a!.bodyParagraphs,vocabulary:a!.vocabulary,used_claim_ids:d.fact.claims.filter(c=>c.must_keep).map(c=>c.claim_id),omitted_optional_claim_ids:[],editorial_flags:[],quiz:fixtureQuestions(a!)}),usage:{input_tokens:10,output_tokens:10}};
+ }};
+ for(let offset=0;offset<4;offset+=2)await Promise.all(children.slice(offset,offset+2).map(async childId=>{
+  let child=(await store.get<WebJob>(jobKey(childId)))!;
+  for(let i=0;i<12&&!child.storyPrepared;i++)child=await advanceWebJob(store,childId,{provider,maxModelSteps:3});
+  assert.equal(child.storyPrepared,true);assert.equal(child.editions.length,0);
+  for(const e of packet.editions){const slot=e.edition+':'+child.storyTask!.storyId;child.imageSnapshots[slot]=e.articles[0].image;child.imageStates![slot]='done';}
+  child.status='needs_review';child.usage={calls:6,inputTokens:60,outputTokens:60};store.rows.set(jobKey(childId),child);
+ }));
+ assert.equal(calls,24);const parent=(await store.get<WebJob>(jobKey(id)))!;
+ assert.deepEqual(await storyProgress(store,parent),{articles:12,imagesDone:12,imagesFailed:0});
+ await collectStoryTasks(store,id);const collected=(await store.get<WebJob>(jobKey(id)))!;assert.equal(collected.usage.calls,24);
+ await collectStoryTasks(store,id);assert.equal((await store.get<WebJob>(jobKey(id)))!.usage.calls,24);
+ const assembled=await advanceWebJob(store,id,{provider,maxModelSteps:3});assert.equal(assembled.editions.length,3);assert.equal(calls,24);
+});
+
+test('a localized review correction changes only the identified paragraph and reuses the other article fields',async()=>{
+ const cache=new Map<string,unknown>(),story=packet.facts[0];let writes=0,patches=0,reviews=0;
+ const provider:TextModelProvider={async generateStructured(r){const d=r.data as {fact:typeof story;articleBodyRepair?:boolean;affected?:number[];article?:{body_paragraphs:string[]}};
+  if(d.articleBodyRepair){patches++;assert.deepEqual(d.affected,[0]);return {data:r.schema.parse({paragraphs:[{index:0,text:d.article!.body_paragraphs[0]}]}),usage:{input_tokens:1,output_tokens:1}};}
+  if(r.task==='review'){reviews++;return {data:r.schema.parse({factual_status:reviews===1?'needs_revision':'pass',level_fit:'suitable',suitability:'pass',issues:reviews===1?[{severity:'major',span:packet.editions[0].articles[0].bodyParagraphs[0],reason:'Injected local correction',claim_ids:[],suggested_action:'Repair only this paragraph'}]:[],publish_recommendation:reviews===1?'revise':'pass'}),usage:{input_tokens:1,output_tokens:1}};}
+  writes++;const edition=r.system.match(/Audience edition: ([a-z]+)/)![1],a=packet.editions.find(e=>e.edition===edition)!.articles[0];return {data:r.schema.parse({headline:a.headline,body_paragraphs:a.bodyParagraphs,vocabulary:a.vocabulary,used_claim_ids:story.claims.filter(c=>c.must_keep).map(c=>c.claim_id),omitted_optional_claim_ids:[],editorial_flags:[]}),usage:{input_tokens:1,output_tokens:1}};
+ }};
+ const result=await produceEditions({facts:packet.facts,prepareStoryId:story.story_id,issueDate:packet.issueDate,revision:1,provider,writerModel:'fixture',reviewerModel:'fixture',store:{get:async key=>cache.get(key),set:async(key,value)=>{cache.set(key,value);}}});
+ assert.equal(result.editions.length,0);assert.equal(writes,3);assert.equal(patches,1);assert.equal(reviews,4);
+ const output=(cache.get(story.story_id+':elementary:accepted:0') as Checkpoint).output as {article:{headline:string;vocabulary:unknown}};
+ assert.equal(output.article.headline,packet.editions[0].articles[0].headline);assert.deepEqual(output.article.vocabulary,packet.editions[0].articles[0].vocabulary);
 });

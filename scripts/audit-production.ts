@@ -1,0 +1,18 @@
+import {documentStore,databaseConfiguration} from '../lib/editorial/web-store';
+import {newsPlanKey,newsRoundKey,type NewsPlan,type NewsRound} from '../lib/editorial/news-config';
+import {scheduledPlan} from '../lib/editorial/news-schedule';
+import {jobKey} from '../lib/editorial/web-jobs';
+import {publicationStatus} from '../lib/editorial/publication-status';
+import type {WebJob} from '../lib/editorial/web-types';
+import {taipeiDate} from '../lib/content/metrics';
+if(process.env.DD_PRODUCTION_AUDIT!=='1'||process.env.VERCEL_ENV!=='production')throw Error('EXPLICIT_PRODUCTION_AUDIT_REQUIRED');
+const config=databaseConfiguration();if(new URL(config.url||'').hostname!=='oaeihtxvtljnpzuxqtvc.supabase.co')throw Error('AUDIT_PROJECT_MISMATCH');
+const store=documentStore(),date=taipeiDate(),next=new Date(date+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+1);
+for(const day of [date,next.toISOString().slice(0,10)]){
+ const plan=await store.get<NewsPlan>(newsPlanKey(day)),round=plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
+ const job=plan?.jobId?await store.get<WebJob>(jobKey(plan.jobId)):null;
+ const children=job?await Promise.all(Object.values(job.storyTasks??{}).map(id=>store.get<WebJob>(jobKey(id)))):[];
+ const metrics=[...(job?.modelAttempts??[]),...children.flatMap(c=>c?.modelAttempts??[])];
+ const purposes=[...new Set(metrics.map(m=>m.purpose))].map(purpose=>{const entries=metrics.filter(m=>m.purpose===purpose);return {purpose,attempts:entries.length,failures:entries.filter(m=>m.status==='failed').length,ms:entries.reduce((n,m)=>n+(m.endedAt?Date.parse(m.endedAt)-Date.parse(m.startedAt):0),0)};});
+ console.log('PRODUCTION_AUDIT '+JSON.stringify({day,schedule:await scheduledPlan(store,day),status:await publicationStatus(store,day),round:round?{id:round.id,candidates:round.candidates.length,audit:round.selectionAudit}:null,job:job?{status:job.status,error:job.error,usage:job.usage,replacements:job.storyReplacements,purposes}:null,models:{selector:process.env.SELECTOR_MODEL,writer:process.env.WRITER_MODEL,fallback:process.env.GEMINI_FALLBACK_MODEL}}));
+}
