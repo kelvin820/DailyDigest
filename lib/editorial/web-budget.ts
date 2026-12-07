@@ -6,12 +6,13 @@ import {authorizedBackfill} from './backfill';
 type Reservation={id:string;jobId:string;tokens:number;input:number;output:number;cost:number;known:boolean;status:'reserved'|'settled'|'unknown'|'declined';at:string;httpStatus?:number;acknowledgedAt?:string;acknowledgement?:{notes:string;actor:string}};
 type DailyUsage={version:number;calls:number;tokens:number;spent:number;reservations:Reservation[]};
 const positive=(key:string,fallback:number)=>{const n=Number(process.env[key]);return Number.isFinite(n)&&n>0?n:fallback;};
-export function webBudget(store:DocumentStore,jobId:string,onUsage:(input:number,output:number)=>Promise<void>,day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),scope?:{id:string;issueDate:string}):BudgetPort{
+export function webBudget(store:DocumentStore,jobId:string,onUsage:(input:number,output:number)=>Promise<void>,day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),scope?:{id:string;issueDate:string},provider:'nvidia'|'google'='nvidia'):BudgetPort{
  const key=WEB_PREFIX+'usage:'+(scope?'backfill:'+scope.id:day);
+ const ratePrefix=provider==='google'?'GEMINI':'LLM';
  return {
   async reserve(input,output){
    const grant=scope?await authorizedBackfill(store,scope.id,scope.issueDate):null;
-   const id=randomUUID(),a=process.env.LLM_INPUT_USD_PER_MILLION,b=process.env.LLM_OUTPUT_USD_PER_MILLION;
+   const id=randomUUID(),a=process.env[ratePrefix+'_INPUT_USD_PER_MILLION'],b=process.env[ratePrefix+'_OUTPUT_USD_PER_MILLION'];
    const known=!!a&&!!b&&Number.isFinite(Number(a))&&Number(a)>=0&&Number.isFinite(Number(b))&&Number(b)>=0;
    const cost=known?(input*Number(a)+output*Number(b))/1e6:0;
    await changeDocument<DailyUsage>(store,key,()=>({version:0,calls:0,tokens:0,spent:0,reservations:[]}),v=>{
@@ -25,7 +26,7 @@ export function webBudget(store:DocumentStore,jobId:string,onUsage:(input:number
    await changeDocument<DailyUsage>(store,key,()=>{throw Error('MISSING_BUDGET');},v=>{
     const r=v.reservations.find(r=>r.id===ticket);if(!r||r.status!=='reserved')throw Error('INVALID_BUDGET_TICKET');
     v.tokens+=usage.input_tokens+usage.output_tokens-r.tokens;r.input=usage.input_tokens;r.output=usage.output_tokens;r.status='settled';
-    if(r.known)v.spent+=(usage.input_tokens*Number(process.env.LLM_INPUT_USD_PER_MILLION)+usage.output_tokens*Number(process.env.LLM_OUTPUT_USD_PER_MILLION))/1e6;
+    if(r.known)v.spent+=(usage.input_tokens*Number(process.env[ratePrefix+'_INPUT_USD_PER_MILLION'])+usage.output_tokens*Number(process.env[ratePrefix+'_OUTPUT_USD_PER_MILLION']))/1e6;
    });await onUsage(usage.input_tokens,usage.output_tokens);
   },
   async fail(ticket,rejection){await changeDocument<DailyUsage>(store,key,()=>{throw Error('MISSING_BUDGET');},v=>{const r=v.reservations.find(r=>r.id===ticket);if(r&&r.status==='reserved'){r.status=rejection?.httpStatus===429?'declined':'unknown';if(rejection)r.httpStatus=rejection.httpStatus;v.spent+=r.cost;}});},

@@ -74,7 +74,10 @@ export async function POST(req:Request){try{
   const store=documentStore(),plan=await store.get<NewsPlan>(newsPlanKey(input.issueDate));if(!plan?.jobId)throw Error('NOT_FOUND');
   if(await store.get<WebRelease>(releaseKey(input.issueDate)))throw Error('ISSUE_ALREADY_PUBLISHED');
   if(plan.runId){const status=await getRun(plan.runId).status;if(status==='running'||status==='pending')return json({runId:plan.runId,alreadyRunning:true});}
-  const job=await store.get<WebJob>(jobKey(plan.jobId));if(!job||job.status==='needs_attention'||job.activeStep||job.lease&&job.lease.expiresAt>Date.now())throw Error('GENERATION_RETRY_NOT_READY');
+  let job=await store.get<WebJob>(jobKey(plan.jobId));if(job?.status==='needs_attention'){
+   const recovery=await import('../../../../lib/editorial/usage-recovery');job=job.error==='BUDGET_EXCEEDED'?await recovery.resumeBudgetBlockedWebJob(store,job.id):await recovery.retryTransientWebJob(store,job.id);
+  }
+  if(!job||job.status==='needs_attention'||job.activeStep||job.lease&&job.lease.expiresAt>Date.now())throw Error('GENERATION_RETRY_NOT_READY');
   await changeDocument<NewsPlan>(store,newsPlanKey(input.issueDate),()=>{throw Error('NOT_FOUND');},p=>{p.workflowAttempt=(p.workflowAttempt??0)+1;p.error=null;p.updatedAt=new Date().toISOString();});
   return json({runId:await (await import('../../../../lib/editorial/background')).startDaily(store,input.issueDate),id:plan.jobId,selectionPreserved:true});
  }

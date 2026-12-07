@@ -17,6 +17,7 @@ import type {DocumentStore} from '../lib/editorial/web-store';
 import type {WebJob} from '../lib/editorial/web-types';
 import type {TextModelProvider} from '../lib/providers/text';
 import {nextQuizRepair} from '../lib/editorial/quiz-repair';
+import {retryTransientWebJob} from '../lib/editorial/usage-recovery';
 const packet=publicationCatalog.packets.find(p=>p.id==='2026-11-19-r5')!;
 const article=packet.editions[0].articles[0],questions=fixtureQuestions(article) as Question[];
 test('single-grade rewrite preserves the other eleven articles and quizzes',async()=>{
@@ -116,6 +117,24 @@ test('automatic quiz repair cannot approve editor holds, source changes or locke
  delete job.quizLockedAt;job.quizzes![slot].review.by='editor';await saveJob(store,job);
  await advanceWebJob(store,job.id,{repairQuizzes:true,provider:{async generateStructured(){throw Error('No model call allowed');}}});
  assert.equal(canPublishWebJob((await store.get<WebJob>(jobKey(job.id)))!),false);
+});
+
+test('a real worker request switches only the interrupted NVIDIA step to configured Gemini and retains paid paper assets',async t=>{
+ const keys=['LLM_API_KEY','GEMINI_API_KEY','GEMINI_FALLBACK_MODEL'] as const,old=keys.map(k=>process.env[k]);
+ process.env.LLM_API_KEY='synthetic-nvidia';process.env.GEMINI_API_KEY='synthetic-google';process.env.GEMINI_FALLBACK_MODEL='gemini-3.6-flash';
+ t.after(()=>keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];}));
+ const {store,job}=await ready(),before=structuredClone(job),slot=quizSlot('elementary',article.storyId),question=job.quizzes![slot].questions[0];let nvidia=0,google=0;
+ t.mock.method(globalThis,'fetch',async(url:string,init:RequestInit)=>{
+  if(String(url).startsWith('https://integrate.api.nvidia.com/')){nvidia++;throw Error('Injected network failure');}
+  assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');google++;assert.equal(JSON.parse(String(init.body)).model,'gemini-3.6-flash');
+  return Response.json({usage:{prompt_tokens:10,completion_tokens:10},choices:[{finish_reason:'stop',message:{content:JSON.stringify(question)}}]});
+ });
+ await editQuiz(store,job.id,{expected:learningFingerprint(job)!,edition:'elementary',storyId:article.storyId,index:0,regenerateId:randomUUID()});
+ const failed=await advanceWebJob(store,job.id);assert.equal(failed.error,'MODEL_TIMEOUT_OR_NETWORK');assert.ok(failed.activeStep);
+ const pending=await retryTransientWebJob(store,job.id);pending.waitUntil=Date.now()-1;await saveJob(store,pending);
+ const result=await advanceWebJob(store,job.id,{render:async()=>{throw Error('Must preserve PDFs');}});
+ assert.equal(nvidia,1);assert.equal(google,1);assert.equal(result.status,'needs_review');assert.deepEqual(result.editions,before.editions);assert.deepEqual(result.pdfs,before.pdfs);
+ assert.equal(Object.values(result.modelRoutes!)[0].model,'gemini-3.6-flash');assert.equal(result.quizzes![slot].review.by,'editor');
 });
 
 test('twelve writers produce all 36 questions in existing calls; replay reuses all successful outputs',async()=>{
