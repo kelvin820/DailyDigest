@@ -1,5 +1,7 @@
 # Daily Digest 接手入口
 
+2026-12-08 Google 登入已部署至正式站，來源 `4994f02` 保留遠端最新 `dde1726` 的自動出刊修正。Google／Supabase provider 與站主唯一測試帳號已核對，224 項單元測試與正式建置通過，公開頁／匿名保護檢查及錯誤查詢通過。真實流程已到 Google 首次個人資料授權，待使用者按「繼續」後核對回站、原帳號 UUID 與雙裝置同步；不能先宣稱完整登入驗收成功。公開註冊／付款仍延後。部署及接續步驟見 [Google 登入](GOOGLE_LOGIN.md)。
+
 2026-12-07 站主權限已上正式站（`4584b0d`）：公開頁尾移除管理連結，入口改放在指定站主登入後的「我的帳號」。管理頁與 API 都要求 Supabase 驗證的已確認站主 email，再加既有管理密碼；cookie 綁定站主 UUID，單獨知道密碼或持有舊 cookie 不能進入。Cron／內部 PDF／既有短效機器授權保留。209 項單元、站主／缺少設定／讀者同步／公開頁與目前出刊 workflow 驗證通過；另有舊編輯 PDF 續作上傳次數斷言失敗，未宣稱全數回歸通過。詳見 [站主權限](EDITOR_OWNER_ACCESS.md) 及 [部署交接](PUBLIC_SITE_RELEASE.md)。
 2026-12-07 正式上線：`a2dc373` 的完整 AI 主流程已通過 Production Turbopack build 並 promote，正式域名為 https://daily-digest-wine-two.vercel.app ，部署 `daily-digest-m5jmfqh08-ckm13.vercel.app`。已核對明日自動 06:30／09:00／12:00 時程及三個 Cron，保留舊刊與帳號／owner 保護；Codex 11:10 預警與 12:10 核對已建立。證據及尚未完成的真實七天驗收見 [AI 出刊流程](AI_AUTOPUBLISH.md)。下方「尚未部署」為本日較早施工歷史，以本段為準。
 

@@ -1,5 +1,11 @@
 # Public reader experience — 2026-12-07
 
+## Google private-test release — 2026-12-08
+
+Google provider configuration and the single owner tester were verified in Supabase/Google dashboards after the owner completed credential entry. Production now has `GOOGLE_LOGIN_ENABLED=true`; the private reader allowlist and verified owner protections remain in place. Public signup and payment remain deferred. Release `4994f02` merges the latest production `dde1726`, preserving automatic publication changes. 224 unit tests and Vercel production build passed.
+
+The verified staged Production `dpl_HzAfEoZFE3Y4sDahmZXBxQLVSQ5w` was promoted. The matching Git-main deployment `dpl_Bbb862wtdSkdqmNExjkSYHromwfW` is READY at the canonical public site (unique host `daily-digest-m1fq8hmjd-ckm13.vercel.app`). Six anonymous HTTP/page checks passed, with no public owner email or management entry; the final deployment's 15-minute error query returned zero records. The real browser reached Google's first-consent page using the expected client and basic profile/email scopes. Owner consent, completed callback, existing UUID retention and two-device acceptance remain pending; no real email was sent and no reader records were changed. See [Google login](GOOGLE_LOGIN.md). Earlier pending/off statements below are historical.
+
 Implemented on `codex/reader-accounts`, together with the internal account test.
 On 2026-12-07 the owner explicitly authorized deploying this reader-site revision
 to Production for real-email and two-device testing, after Vercel protection

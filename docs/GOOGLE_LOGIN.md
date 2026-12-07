@@ -1,5 +1,15 @@
 # Google 登入施工與設定
 
+## 2026-12-08 外部設定驗證
+
+使用者已明確同意 Google 資料政策，品牌建立成功。Google Cloud 的 Daily Digest 專案已有 `Daily Digest Web` 網頁用戶端，目標對象維持外部／測試，測試名單僅站主一人。使用者親自建立憑證並填入 Supabase；儀表板已確認 Google provider ENABLED，email confirmation 仍開啟，anonymous sign-in 與 manual linking 仍關閉。沒有讀取或複製 Client Secret。
+
+合併當時最新正式來源 `dde1726`，保留自動出刊更新；整合來源 `4994f02` 的 224 項單元測試通過。正式環境已設定 `GOOGLE_LOGIN_ENABLED=true`，建立待驗證的 staged Production。真正 Google 回呼、原帳號 UUID 沿用及雙裝置驗收仍待完成；下方未設定／未啟用敘述是 12/07 歷史。
+
+已完成 Production 部署：先驗證並 promote `dpl_HzAfEoZFE3Y4sDahmZXBxQLVSQ5w`，再核對 Git-main 相同來源 `4994f023a40e24972684e4055eaa66c42a1a4f55` 的最終 READY 部署 `dpl_Bbb862wtdSkdqmNExjkSYHromwfW`（`daily-digest-m1fq8hmjd-ckm13.vercel.app`，建置至 READY 約 42 秒），公開網址仍為 https://daily-digest-wine-two.vercel.app 。六項公開 HTTP 檢查通過：login/account/about 200、reader sync 與 editor session 401、editor 307；公開頁沒有管理入口或站主 email。最終部署 15 分鐘 error 查詢回傳零筆，未新增監控整合。
+
+真實瀏覽器已從正式 `/login` 按 Google 登入，成功到達正確 OAuth client 的 Google 帳號選擇及首次授權畫面；請求只有名稱／頭像／email，沒有郵件、雲端檔案或離線存取。停在由使用者確認「繼續」的步驟，尚未把這一步記為登入成功。待使用者完成後核對既有會員 UUID 沿用、owner 管理入口及兩台裝置同步。此次驗證未寄出真實郵件，也未寫入閱讀紀錄。
+
 2026-12-07，使用者已要求加入 Google 登入，並同意以既有私人 email 作為 Google 授權畫面的支援信箱，暫供指定帳號測試。公開註冊及付款仍延後。不要把私人 email 或任何 Client Secret 寫入文件、程式碼或聊天。
 
 ## 程式
