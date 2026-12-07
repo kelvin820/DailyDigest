@@ -36,7 +36,17 @@ in Supabase. The unique Vercel deployment URL supplies the callback origin when
 APP_URL is absent, preventing Next's internal localhost URL from leaking into redirects.
 198 unit tests, build/type checking, lint, the complete isolated browser/API flow,
 and an additional restricted-email browser flow passed before the real test.
-Actual delivery and the owner's email-link confirmation remain separate acceptance steps.
+Code commit `f3f0456` is deployed to the internal test Preview
+`https://daily-digest-qxxv8ppcg-ckm13.vercel.app`
+(`dpl_DFV8q58ytVs3NTJRrZ3ngrwF2Fiv`, READY). Its per-deployment overrides enable
+accounts and restrict them to the owner's test address; Production variables
+were not changed. The exact Preview `/auth/callback` and
+`/auth/callback?next=**` entries were added in Supabase, preserving both public
+entries. One real email login request was accepted and the browser reached
+`/login?sent=1`. Receipt and clicking the link remain for the owner to confirm;
+do not describe the real sign-in or cross-device sync as accepted yet.
+After the send, the public domain was verified unchanged on
+`dpl_125GWCihKu7nAaabQq7KYNR38Nc8`. Do not promote this test Preview.
 
 `READER_ACCOUNTS_ENABLED` defaults to false. Do not switch Production on until the additive
 migration, production Auth return URL, email provider and a real email sign-in have
