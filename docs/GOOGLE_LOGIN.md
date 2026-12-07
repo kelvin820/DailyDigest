@@ -2,6 +2,8 @@
 
 ## 2026-12-08 外部設定驗證
 
+首次登入已驗收：使用者完成 Google 授權並回報成功，能看到自己帳號下的管理入口。瀏覽器讀回正式帳號頁，確認同一帳號、免費資格、owner 管理連結及「已同步到帳號」；Supabase UID 與登入前一致，沿用原會員。未代替使用者修改閱讀資料或輸入管理密碼。雙裝置同步、重開保留／單機登出、離線恢復及管理密碼解鎖仍待實際驗收；下方「停在首次授權」是先前檢查的歷史階段。
+
 使用者已明確同意 Google 資料政策，品牌建立成功。Google Cloud 的 Daily Digest 專案已有 `Daily Digest Web` 網頁用戶端，目標對象維持外部／測試，測試名單僅站主一人。使用者親自建立憑證並填入 Supabase；儀表板已確認 Google provider ENABLED，email confirmation 仍開啟，anonymous sign-in 與 manual linking 仍關閉。沒有讀取或複製 Client Secret。
 
 合併當時最新正式來源 `dde1726`，保留自動出刊更新；整合來源 `4994f02` 的 224 項單元測試通過。正式環境已設定 `GOOGLE_LOGIN_ENABLED=true`，建立待驗證的 staged Production。真正 Google 回呼、原帳號 UUID 沿用及雙裝置驗收仍待完成；下方未設定／未啟用敘述是 12/07 歷史。
