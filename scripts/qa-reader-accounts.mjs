@@ -9,7 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fixtureQuestions} from '../tests/helpers/quizzes.mjs';
 import {createHash} from 'node:crypto';
 const restricted=process.argv.includes('--test-only'),googleOnly=process.argv.includes('--google-only');
-const oauthRequests=[],oauthCodes=new Map();let oauthUser; 
+const oauthRequests=[],oauthCodes=new Map();let oauthUser;
 const siteOnly=process.argv.includes('--site-only');
 const ownerOnly=process.argv.includes('--owner-only'),missingOwner=process.argv.includes('--owner-missing');
 const revoked=new Set(),setupToken=String(Date.now()+600000)+'.'+'s'.repeat(43);

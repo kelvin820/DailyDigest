@@ -32,7 +32,9 @@ Google 品牌資料已準備：**Daily Digest by DayDay**、使用者同意的�
 
 211 項單元測試、正式 build／型別、修改範圍 lint 通過。`node scripts/qa-reader-accounts.mjs --google-only` 使用真實 Next／Chrome 與本機合成 Auth，驗證最小 scopes、PKCE challenge/verifier、HTTP-only cookie、同帳號紀錄保留、兩個 Google session 的讀完／收藏同步、非受邀帳號拒絕、舊編輯 cookie 清除、缺少 verifier、取消授權、外部 next 拒絕，以及 390／1280 版面。零真實郵件、零正式資料寫入；`realGoogleOAuth=false`。
 
-截圖與報告：`output/accounts-qa/google-login-390.png`、`google-login-1280.png`、`google-report.json`。正式部署／真實 provider 驗收仍待外部設定完成。
+Email 內部登入、站主管理與一般帳號同步的隔離回歸也通過。
+
+截圖與報告：`output/accounts-qa/google-login-390.png`、`google-login-1280.png`、`google-report.json`。來源已推至 `codex/reader-accounts`；未推 main、未切換正式網址。自動審核拒絕了在 Google provider／Client／政策尚未完成前建立啟用版的部署；沒有繞過重試或改開正式功能。正式站仍使用既有站主管理版本，`GOOGLE_LOGIN_ENABLED` 保持未啟用。正式部署／真實 provider 驗收仍待外部設定完成。
 
 官方參考：
 - https://supabase.com/docs/guides/auth/social-sign-in/auth-google
