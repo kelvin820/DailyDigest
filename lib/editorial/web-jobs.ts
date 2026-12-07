@@ -26,6 +26,8 @@ import {recoverStructuredReply} from '../pipeline/recover-structured';
 import {questionSchema,quizSlot,quizWritingPrompt,quizReviewPrompt} from '../learning/quiz';
 import {makeQuiz} from '../learning/quiz-server';
 import {quizzesReady} from './learning-quizzes';
+import {GoogleProvider,GOOGLE_TEXT_MODELS} from '../providers/google';
+import {taipeiDate} from '../content/metrics';
 import {repairModelQuiz} from './quiz-repair';
 
 export const jobKey=(id:string)=>WEB_PREFIX+'job:'+z.uuid().parse(id);
@@ -144,8 +146,12 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
    const recovered=recoverStructuredReply(job.checkpoints,key,req);if(recovered){event(job,'已依目前驗證規則恢復原先付費回覆，不重複呼叫模型');return recovered;}
    if(calls>=maxSteps||calls>0&&Date.now()-batchStarted>=30000)throw new NextStep();calls++;
    const target=(req.data as {target?:string})?.target||req.system.match(/Audience edition: ([a-z]+)/)?.[1]||'';
-   job.activeStep=key;event(job,'開始'+(req.task==='facts'?'來源核對':req.task==='review'?'模型複核':(req.data as {glossaryRepair?:boolean})?.glossaryRepair?'修訂學習單字':'寫稿')+(target?' · '+target:''));await saveJob(store,job);
-   const response=await live.generateStructured({...req,timeoutMs:45000});delete job.modelRateLimitCounts?.[key];return response;
+   const fallback=process.env.GEMINI_FALLBACK_MODEL?.trim(),googleKey=process.env.GEMINI_API_KEY?.trim()||process.env.GOOGLE_API_KEY?.trim();
+   const useGoogle=!options.provider&&(job.modelRecoveryCounts?.[key]??0)>0&&!!googleKey&&GOOGLE_TEXT_MODELS.some(m=>m===fallback);
+   if(useGoogle){job.modelRoutes??={};job.modelRoutes[key]={provider:'google',model:fallback!,at:new Date().toISOString()};}
+   job.activeStep=key;job.activeUsageDay=taipeiDate();event(job,'開始'+(req.task==='facts'?'來源核對':req.task==='review'?'模型複核':(req.data as {glossaryRepair?:boolean})?.glossaryRepair?'修訂學習單字':'寫稿')+(target?' · '+target:'')+(useGoogle?' · Gemini 備援':''));await saveJob(store,job);
+   const googleBudget=useGoogle?webBudget(store,id,async(input,output)=>{job.usage.calls++;job.usage.inputTokens+=input;job.usage.outputTokens+=output;},undefined,job.campaignId?{id:job.campaignId,issueDate:job.issueDate}:undefined,'google'):budget;
+   const response=await (useGoogle?new GoogleProvider(googleKey!,googleBudget):live).generateStructured({...req,model:useGoogle?fallback!:req.model,timeoutMs:45000});delete job.modelRateLimitCounts?.[key];return response;
   }};
   const checkpoint=async(key:string,value:Checkpoint)=>{const previous=job.checkpoints[key];if(previous&&previous.outputHash!==value.outputHash)job.checkpoints['archived:'+key+':'+previous.outputHash]=previous;job.checkpoints[key]=value;job.activeStep=null;event(job,'完成 '+key);if(!key.includes(':accepted:'))await saveJob(store,job);};
   if(job.quizRequest){

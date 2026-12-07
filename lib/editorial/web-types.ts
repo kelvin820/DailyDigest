@@ -33,6 +33,9 @@ export type WebJob={version:number;id:string;createdAt:string;updatedAt:string;i
  imageBudgetRecoverySlots?:string[];
  imageAttempts?:Record<string,number>;imageRetryAt?:Record<string,number>;waitUntil?:number;
  modelRateLimitCounts?:Record<string,number>;
+ modelRecoveryCounts?:Record<string,number>;activeUsageDay?:string;
+ modelRecoveryPending?:{step:string;ticket:string;day:string;attempt:number};
+ modelRoutes?:Record<string,{provider:'google';model:string;at:string}>;
  campaignId?:string;
  additionalNewsCandidates?:NewsCandidate[];recoveryRounds?:string[];
  sourceRecoveryVersion?:number;

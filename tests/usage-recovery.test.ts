@@ -1,12 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {acknowledgeBackfillUsage} from '../lib/editorial/usage-recovery';
+import {acknowledgeBackfillUsage,retryTransientWebJob} from '../lib/editorial/usage-recovery';
 import {webBudget} from '../lib/editorial/web-budget';
 import {WEB_PREFIX,type DocumentStore} from '../lib/editorial/web-store';
 import {campaignKey,type BackfillCampaign} from '../lib/editorial/backfill';
 import {importReviewPacket,jobKey} from '../lib/editorial/web-jobs';
 import {publicationCatalog} from '../lib/publications/catalog';
+
+async function interrupted(){
+ const rows=new Map<string,unknown>(),store:DocumentStore={async get<T>(k:string){return structuredClone(rows.get(k)??null) as T|null;},async create(k,v){if(rows.has(k))return false;rows.set(k,structuredClone(v));return true;},async compare(k,n,v){if((rows.get(k) as {version:number})?.version!==n)return false;rows.set(k,structuredClone(v));return true;},async list<T>(p:string){return [...rows].filter(([k])=>k.startsWith(p)).map(([,v])=>structuredClone(v) as T);}};
+ const packet=publicationCatalog.packets.find(p=>p.id==='2026-11-19-r5')!,job=await importReviewPacket(store,randomUUID(),packet.id,packet.fingerprint);
+ job.status='needs_attention';job.error='MODEL_TIMEOUT_OR_NETWORK';job.activeStep='timed-out-step';job.activeUsageDay='2026-12-07';rows.set(jobKey(job.id),structuredClone(job));
+ const key=WEB_PREFIX+'usage:2026-12-07',ledger={version:1,calls:8,tokens:44000,spent:.4,reservations:[{id:'failed-ticket',jobId:job.id,status:'unknown',tokens:5000,cost:.1,at:new Date().toISOString()}]};rows.set(key,structuredClone(ledger));return{rows,store,job,key,ledger};
+}
+
+test('transient recovery retains every unknown charge and successful checkpoint, then retries only the interrupted step',async()=>{
+ const {store,job,key,ledger}=await interrupted(),before=structuredClone(job),out=await retryTransientWebJob(store,job.id);
+ assert.equal(out.status,'pending');assert.equal(out.activeStep,null);assert.equal(out.modelRecoveryCounts?.['timed-out-step'],1);assert.ok(out.waitUntil!>Date.now());
+ assert.deepEqual(out.editions,before.editions);assert.deepEqual(out.pdfs,before.pdfs);assert.deepEqual(out.usage,before.usage);
+ const after=(await store.get<typeof ledger>(key))!;assert.equal(after.calls,ledger.calls);assert.equal(after.tokens,ledger.tokens);assert.equal(after.spent,ledger.spent);assert.equal(after.reservations[0].status,'unknown');
+ const budget=webBudget(store,job.id,async()=>{},'2026-12-07');const next=await budget.reserve(10,10);await budget.fail(next);await assert.rejects(async()=>await budget.reserve(10,10),/USAGE_RECONCILIATION_REQUIRED/);
+});
+
+test('transient recovery refuses business, credential, budget and factual failures, live leases and multiple unknown requests',async()=>{
+ for(const error of ['MODEL_HTTP_401','BUDGET_EXCEEDED','MODEL_SCHEMA_INVALID','NEEDS_REVIEW:story:junior','USAGE_RECONCILIATION_REQUIRED']){
+  const {rows,store,job}=await interrupted();job.error=error;rows.set(jobKey(job.id),job);assert.equal((await retryTransientWebJob(store,job.id)).status,'needs_attention');
+ }
+ const {rows,store,job,key,ledger}=await interrupted();job.lease={owner:'busy',expiresAt:Date.now()+30000};rows.set(jobKey(job.id),job);assert.equal((await retryTransientWebJob(store,job.id)).status,'needs_attention');
+ job.lease=null;rows.set(jobKey(job.id),job);ledger.reservations.push({...ledger.reservations[0],id:'another-unknown'});rows.set(key,ledger);assert.equal((await retryTransientWebJob(store,job.id)).status,'needs_attention');
+});
+
+test('transient recovery caps attempts and safely resumes an acknowledged intent after a storage interruption',async()=>{
+ const {rows,store,job,key,ledger}=await interrupted();job.modelRecoveryPending={step:job.activeStep!,ticket:'failed-ticket',day:'2026-12-07',attempt:1};
+ (ledger.reservations[0] as typeof ledger.reservations[0]&{acknowledgedAt:string;acknowledgement:unknown}).acknowledgedAt=new Date().toISOString();
+ Object.assign(ledger.reservations[0],{acknowledgement:{actor:'workflow_bounded_retry',notes:'retained'}});rows.set(key,ledger);rows.set(jobKey(job.id),job);
+ const resumed=await retryTransientWebJob(store,job.id);assert.equal(resumed.modelRecoveryCounts?.['timed-out-step'],1);assert.equal(resumed.modelRecoveryPending,undefined);
+ resumed.status='needs_attention';resumed.error='MODEL_TIMEOUT_OR_NETWORK';resumed.activeStep='timed-out-step';resumed.modelRecoveryCounts!['timed-out-step']=2;rows.set(jobKey(job.id),resumed);
+ assert.equal((await retryTransientWebJob(store,job.id)).status,'needs_attention');
+});
 test('explicit continuation retains unknown charges, tokens and calls, and never acknowledges a later unknown request',async()=>{
  const rows=new Map<string,unknown>(),store:DocumentStore={async get<T>(key:string){return structuredClone(rows.get(key) as T??null);},async create(key,value){if(rows.has(key))return false;rows.set(key,structuredClone(value));return true;},async compare(key,version,value){if((rows.get(key) as {version:number})?.version!==version)return false;rows.set(key,structuredClone(value));return true;},async list<T>(prefix:string){return [...rows].filter(([key])=>key.startsWith(prefix)).map(([,v])=>structuredClone(v) as T);}};
  const base=publicationCatalog.packets.find(p=>p.id==='2026-11-19-r5')!,id=randomUUID(),campaign=randomUUID(),job=await importReviewPacket(store,id,base.id,base.fingerprint),ledgerKey=WEB_PREFIX+'usage:backfill:'+campaign;
