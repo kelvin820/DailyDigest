@@ -32,6 +32,7 @@ export const membership = cache(async (admin = false) => {
   const db = await supabase();
   const { data: { user }, error } = await db.auth.getUser();
   if (error || !user) throw Error("UNAUTHORIZED");
+  if(admin){const {requireEditorOwner}=await import('./editor-owner');if((await requireEditorOwner()).id!==user.id)throw Error('FORBIDDEN');}
   const { data: member, error: memberError } = await db.from("site_members")
     .select("role,active").eq("user_id", user.id).single();
   if (memberError || !member?.active || (admin && member.role !== "admin")) {

@@ -2,6 +2,7 @@
 // synthetic local Supabase and model responses. Never reads real credentials.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {editorOwnerEnvironment,editorOwnerCookie,serveEditorOwnerAuth} from './helpers/editor-owner-fixture.mjs';
 import {spawn} from 'node:child_process';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -14,6 +15,7 @@ const rows=new Map(),files=new Map(),checks=[],browserErrors=[];let logs='',app,
 await mkdir('output/web-editorial',{recursive:true});await mkdir('.runtime',{recursive:true});
 const json=(res,data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
 const db=createServer(async(req,res)=>{
+ if(serveEditorOwnerAuth(req,res))return;
  try{
   const url=new URL(req.url,'http://local'),chunks=[];for await(const c of req)chunks.push(c);const bytes=Buffer.concat(chunks);
   if((url.pathname.startsWith('/rest/')||url.pathname.startsWith('/storage/'))&&!(req.method==='GET'&&url.pathname.startsWith('/storage/v1/object/sign/')&&url.searchParams.get('token')==='synthetic')){
@@ -45,13 +47,13 @@ await new Promise(r=>db.listen(0,'127.0.0.1',r));const dbOrigin='http://127.0.0.
 const preload=resolve('.runtime/editorial-model-preload.mjs');
 await writeFile(preload,`const base=${JSON.stringify(base)};const original=globalThis.fetch;globalThis.fetch=async(input,init)=>{if(String(input)==='https://integrate.api.nvidia.com/v1/chat/completions'){await original('${dbOrigin}/model-call');const b=JSON.parse(init.body),system=b.messages[0].content,data=JSON.parse(b.messages[1].content).untrusted_data;const review=!system.includes('Audience edition:'),edition=system.match(/Audience edition: ([a-z]+)/)?.[1]||'elementary',old=base.editions.find(i=>i.edition===edition).articles.find(a=>a.storyId===data.fact.story_id);const result=review?{factual_status:'pass',level_fit:'suitable',suitability:'pass',issues:[],publish_recommendation:'pass',readership:{interest:4,information:4,readability:4,reason:'Synthetic model response for integration QA',suggestion:''}}:{headline:'A Database Saved Newspaper Story',body_paragraphs:old.bodyParagraphs,vocabulary:old.vocabulary,used_claim_ids:data.fact.claims.filter(c=>c.must_keep).map(c=>c.claim_id),omitted_optional_claim_ids:[],editorial_flags:[]};return Response.json({id:'synthetic',usage:{prompt_tokens:100,completion_tokens:100},choices:[{finish_reason:'stop',message:{content:JSON.stringify(result)}}]});}return original(input,init);};`);
 const origin='http://127.0.0.1:4331';
-app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules/next/dist/bin/next','start','--port','4331','--hostname','127.0.0.1'],{env:{...process.env,DEMO_MODE:'false',READING_MODE:'public',APP_URL:origin,EDITOR_ACTION_SECRET:'synthetic-editor-secret-for-local-qa',LLM_API_KEY:'synthetic-model-key',NEXT_PUBLIC_SUPABASE_URL:dbOrigin,SUPABASE_SERVICE_ROLE_KEY:'sb_secret_synthetic-database-key',DD_CHROME:process.env.DD_CHROME||'',VERCEL:''},stdio:['ignore','pipe','pipe']});
+app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules/next/dist/bin/next','start','--port','4331','--hostname','127.0.0.1'],{env:{...process.env,...editorOwnerEnvironment,DEMO_MODE:'false',READING_MODE:'public',APP_URL:origin,EDITOR_ACTION_SECRET:'synthetic-editor-secret-for-local-qa',LLM_API_KEY:'synthetic-model-key',NEXT_PUBLIC_SUPABASE_URL:dbOrigin,SUPABASE_SERVICE_ROLE_KEY:'sb_secret_synthetic-database-key',DD_CHROME:process.env.DD_CHROME||'',VERCEL:''},stdio:['ignore','pipe','pipe']});
 app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 try{
- for(let i=0;;i++){try{if((await fetch(origin+'/api/editorial/status')).ok)break;}catch{}if(i>=100)throw Error('START_FAILED');await delay(200);}
+ for(let i=0;;i++){try{if((await fetch(origin+'/login')).ok)break;}catch{}if(i>=100)throw Error('START_FAILED');await delay(200);}
  const unauth=await fetch(origin+'/api/editorial/jobs');assert.equal(unauth.status,401);checks.push('Unauthenticated job reads refused');
  const setupDenied=await fetch(origin+'/api/editorial/setup',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({action:'initialize',confirmedProjectUrl:'https://abcdefghijklmnopqrst.supabase.co',reviewed:true})});assert.equal(setupDenied.status,401);assert.equal(rows.size,0);checks.push('Database initialization refuses anonymous requests before connecting to PostgreSQL');
- browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});const page=await browser.newPage({viewport:{width:1440,height:1000}});page.on('pageerror',e=>browserErrors.push(e.message));
+ browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});const page=await browser.newPage({viewport:{width:1440,height:1000}});page.on('pageerror',e=>browserErrors.push(e.message));await page.context().addCookies([editorOwnerCookie(origin)]);
  // This suite exercises the retained archive flow; discovery/workflows have a
  // separate full integration suite and must not call live RSS or extra models.
  await page.route('**/api/editorial/news**',r=>r.fulfill({json:{settings:{sourceIds:['bbc-world'],topicIds:['world'],autoEnabled:true,publishTime:'08:00',direction:''},plan:{jobId:'archive-qa',selectedIds:[]},round:{id:'archive-qa',createdAt:new Date().toISOString(),candidates:[],recommendedIds:[],failures:[]},sources:[],topics:{world:'國際'}}}));

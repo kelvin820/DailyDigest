@@ -2,6 +2,7 @@
 // RSS, models and Supabase are deterministic synthetic services, never real keys.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {editorOwnerEnvironment,editorOwnerCookie,serveEditorOwnerAuth} from './helpers/editor-owner-fixture.mjs';
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
@@ -26,6 +27,7 @@ const fixtureImage=await sharp({create:{width:640,height:420,channels:3,backgrou
 const fixtureSheet=await sharp(Buffer.from('<svg width="1024" height="1024">'+['#f5e8c9','#d7e9dc','#c6d8e3','#fff'].map((color,index)=>'<g transform="translate(0 '+index*256+')"><rect width="1024" height="256" fill="'+color+'"/><circle cx="'+(180+index*130)+'" cy="128" r="85" fill="'+(index===3?'#000':'#608675')+'"/><path d="M30 220L990 30" stroke="#111" stroke-width="9"/></g>').join('')+'</svg>')).png().toBuffer();
 const json=(res,data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
 const db=createServer(async(req,res)=>{try{
+ if(serveEditorOwnerAuth(req,res))return;
  const url=new URL(req.url,'http://local'),parts=[];for await(const p of req)parts.push(p);const bytes=Buffer.concat(parts);
  if(url.pathname==='/calls'){const c=JSON.parse(bytes);counts[c.type]++;return json(res,{count:counts[c.type]});}
  if(url.pathname==='/rest/v1/app_settings'){
@@ -84,21 +86,21 @@ globalThis.fetch=async function(input,init){const url=String(input);
   await realFetch('${dbOrigin}/calls',{method:'POST',body:JSON.stringify({type})});return Response.json({id:'synthetic-news',usage:{prompt_tokens:100,completion_tokens:100},choices:[{finish_reason:'stop',message:{content:JSON.stringify(result)}}]});
  }return realFetch(input,init);
 };`);
-app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules/next/dist/bin/next',...(process.env.DD_QA_DEV==='1'?['dev','--webpack']:['start']),'--port',port,'--hostname','127.0.0.1'],{env:{...process.env,DEMO_MODE:'false',APP_URL:origin,CRON_SECRET:'synthetic-news-cron-key-for-qa',EDITOR_ACTION_SECRET:'synthetic-news-editor-password-for-qa',LLM_API_KEY:'synthetic-news-model',GEMINI_API_KEY:'',GOOGLE_API_KEY:'',GEMINI_FALLBACK_MODEL:'',NEXT_PUBLIC_SUPABASE_URL:dbOrigin,SUPABASE_SERVICE_ROLE_KEY:'sb_secret_news-test',DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_news-test',READING_MODE:'public',WORKFLOW_LOCAL_BASE_URL:origin,WORKFLOW_LOCAL_DATA_DIR:resolve('.runtime/news-workflow-'+randomUUID()),WORKFLOW_TARGET_WORLD:'local',VERCEL:'',PORT:port},stdio:['ignore','pipe','pipe']});
+app=spawn(process.execPath,['--import',pathToFileURL(preload).href,'node_modules/next/dist/bin/next',...(process.env.DD_QA_DEV==='1'?['dev','--webpack']:['start']),'--port',port,'--hostname','127.0.0.1'],{env:{...process.env,...editorOwnerEnvironment,DEMO_MODE:'false',APP_URL:origin,CRON_SECRET:'synthetic-news-cron-key-for-qa',EDITOR_ACTION_SECRET:'synthetic-news-editor-password-for-qa',LLM_API_KEY:'synthetic-news-model',GEMINI_API_KEY:'',GOOGLE_API_KEY:'',GEMINI_FALLBACK_MODEL:'',NEXT_PUBLIC_SUPABASE_URL:dbOrigin,SUPABASE_SERVICE_ROLE_KEY:'sb_secret_news-test',DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_news-test',READING_MODE:'public',WORKFLOW_LOCAL_BASE_URL:origin,WORKFLOW_LOCAL_DATA_DIR:resolve('.runtime/news-workflow-'+randomUUID()),WORKFLOW_TARGET_WORLD:'local',VERCEL:'',PORT:port},stdio:['ignore','pipe','pipe']});
 app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 try{
- for(let i=0;;i++){if(app.exitCode!==null)throw Error('APP_EXITED:'+logs);try{if((await fetch(origin+'/api/editorial/status')).ok)break;}catch{}if(i>100)throw Error('START_FAILED');await delay(200);}
+ for(let i=0;;i++){if(app.exitCode!==null)throw Error('APP_EXITED:'+logs);try{if((await fetch(origin+'/login')).ok)break;}catch{}if(i>100)throw Error('START_FAILED');await delay(200);}
  if(serveOnly){console.log('Synthetic editorial preview ready: '+origin+'/editor');console.log('Test-only password: synthetic-news-editor-password-for-qa');await new Promise(resolve=>process.once('SIGINT',resolve));}
  else{
  if(process.env.DD_QA_SHARING_ONLY==='1'){
   pdfUploadRejectedOnce=true;finalPdfRejectedOnce=true;
   const release={version:1,jobId:randomUUID(),fingerprint:'f'.repeat(64),issueDate:today,createdAt:new Date().toISOString(),releasedAt:new Date().toISOString(),approvalMethod:'scheduled_auto',pdfs:[],editions:base.editions.map(e=>({...structuredClone(e),issueDate:today,reviewCopy:false,isDemo:false,publishedAt:today+'T04:00:00Z'}))};
-  rows.set('dayday:web:v1:release:'+today,release);browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});const context=await browser.newContext({viewport:{width:1440,height:1000}});
+  rows.set('dayday:web:v1:release:'+today,release);browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});const context=await browser.newContext({viewport:{width:1440,height:1000}});await context.addCookies([editorOwnerCookie(origin)]);
   await verifySharingPrint({context,origin,issue:release.editions.find(e=>e.edition==='junior'),release,rows,files,counts,today});
  }else{
  let context,id;
  if(apiOnly){
-  let cookie='';const call=async(path,options={})=>{const r=await fetch(new URL(path,origin),{method:options.data?'POST':'GET',headers:{'Content-Type':'application/json',origin,cookie,...options.headers},...(options.data?{body:JSON.stringify(options.data)}:{})});if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];const bytes=Buffer.from(await r.arrayBuffer()),text=bytes.toString('utf8');return {status:()=>r.status,text:async()=>text,json:async()=>JSON.parse(text),body:async()=>bytes};};
+  const authCookie=editorOwnerCookie(origin);let cookie=authCookie.name+'='+authCookie.value;const call=async(path,options={})=>{const r=await fetch(new URL(path,origin),{method:options.data?'POST':'GET',headers:{'Content-Type':'application/json',origin,cookie,...options.headers},...(options.data?{body:JSON.stringify(options.data)}:{})});if(r.headers.get('set-cookie'))cookie=authCookie.name+'='+authCookie.value+'; '+r.headers.get('set-cookie').split(';')[0];const bytes=Buffer.from(await r.arrayBuffer()),text=bytes.toString('utf8');return {status:()=>r.status,text:async()=>text,json:async()=>JSON.parse(text),body:async()=>bytes};};
   context={request:{get:call,post:call}};
   const login=await call('/api/editorial/session',{data:{secret:'synthetic-news-editor-password-for-qa'}});assert.equal(login.status(),200,await login.text());
   const refreshed=await call('/api/editorial/news',{data:{action:'refresh',issueDate:today,id:randomUUID()}});assert.equal(refreshed.status(),200,await refreshed.text());const {round}=await refreshed.json();
@@ -106,7 +108,7 @@ try{
   const selected=await call('/api/editorial/news',{data:{action:'select',issueDate:today,roundId:round.id,ids:round.recommendedIds}});assert.equal(selected.status(),200,await selected.text());
   const generated=await call('/api/editorial/news',{data:{action:'generate',issueDate:today,roundId:round.id,ids:round.recommendedIds,direction:'',id:randomUUID()}});assert.equal(generated.status(),201,await generated.text());id=(await generated.json()).id;
  }else{
- browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});context=await browser.newContext({viewport:{width:1440,height:1000}});const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+ browser=await chromium.launch({executablePath:process.env.DD_CHROME||undefined});context=await browser.newContext({viewport:{width:1440,height:1000}});await context.addCookies([editorOwnerCookie(origin)]);const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
  assert.equal((await fetch(origin+'/api/internal/pdf',{method:'POST',body:'{}'})).status,401);assert.equal((await fetch(origin+'/api/editorial/news')).status,401);assert.equal((await fetch(origin+'/api/cron/daily')).status,401);
  await page.goto(origin+'/editor');await page.getByLabel('管理密碼',{exact:true}).fill('synthetic-news-editor-password-for-qa');await page.getByRole('button',{name:'解鎖',exact:true}).click();
  await page.getByRole('button',{name:'更新 shortlist',exact:true}).click();

@@ -27,5 +27,6 @@ export async function login(form:FormData){
 export async function logout(){
  const db=await supabase(),{error}=await db.auth.signOut({scope:'local'});
  if(error)redirect('/account?message='+encodeURIComponent('登出未完成，請重試。'));
+ (await cookies()).delete('dayday_editor');
  redirect('/');
 }

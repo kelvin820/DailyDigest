@@ -2,7 +2,7 @@ import {cookies} from 'next/headers';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {json} from '../../../../lib/api';
-import {editorOrigin,editorSecret,equalSecret,editorToken,requireEditor,validSetupAuthorization,EDITOR_COOKIE} from '../../../../lib/editorial/web-auth';
+import {editorOrigin,editorSecret,editorIdentity,equalSecret,editorToken,requireEditor,validSetupAuthorization,EDITOR_COOKIE} from '../../../../lib/editorial/web-auth';
 import {requestBody,webError} from '../../../../lib/editorial/web-api';
 import {withSetupDatabase,inspectDatabase,initializeDatabase} from '../../../../lib/editorial/web-setup';
 import {documentStore,serviceDatabase,changeDocument,WEB_PREFIX,databaseConfiguration} from '../../../../lib/editorial/web-store';
@@ -53,8 +53,9 @@ export async function POST(req:Request){try{
  const automation=validSetupAuthorization(req.headers.get('authorization'));
  if(automation){/* Short-lived owner-provisioned setup token; no editor session. */}
  else if(input.action==='inspect'&&input.secret){
+  const ownerId=await editorIdentity();
   if(!equalSecret(input.secret,editorSecret()))throw Error('UNAUTHORIZED');
-  (await cookies()).set(EDITOR_COOKIE,editorToken(editorSecret()),{httpOnly:true,secure:process.env.VERCEL==='1'||new URL(req.url).protocol==='https:',sameSite:'strict',path:'/',maxAge:8*3600});
+  (await cookies()).set(EDITOR_COOKIE,editorToken(editorSecret(),undefined,ownerId),{httpOnly:true,secure:process.env.VERCEL==='1'||new URL(req.url).protocol==='https:',sameSite:'strict',path:'/',maxAge:8*3600});
  }else await requireEditor();
  if(input.action==='reader-status'){
   let configured=false;try{authConfiguration();configured=true;}catch{}

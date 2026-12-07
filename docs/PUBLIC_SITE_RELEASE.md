@@ -10,6 +10,12 @@ authorization itself is not evidence of a successful release.
 
 ## Production release for private acceptance
 
+The owner requested removing public management links and requiring their own
+verified account before interactive management access. The new implementation
+is described in [owner management access](EDITOR_OWNER_ACCESS.md); deployment
+and final checks for that change are pending. It supersedes the earlier public
+collapsed-footer entry once released.
+
 The owner's next About revision adds “每天四個故事，看懂天下事” immediately
 after the opening introduction, followed by the four supplied editorial slots:
 major news, surprising discoveries/animals/inventions, people/culture/life,
@@ -133,15 +139,17 @@ no email form; the internal account Preview was not promoted there.
   plans; current account availability remains explained on the account/legal pages.
 - Top reader navigation: issue calendar, reading records/account, about.
   There are no editor/review/admin links in that navigation or the empty-issue CTA.
-- Editorial access: bookmark `/editor`, or expand **網站管理** in the footer,
-  then **進入編輯室**. Unlock with the existing editorial management password.
-  The editor page links to the review area. Reader login grants no editorial rights.
-- `/review`, packet review and benchmark review enforce the editorial cookie
+- Editorial access in the owner-only revision: sign in as the configured owner,
+  open `/account` → **網站管理** → **進入編輯室**, then unlock with the existing
+  management password. Public footers contain no management entry. Direct page
+  and API requests also require the verified owner; ordinary reader/paid accounts
+  cannot unlock management even with the password. Editor cookies are owner-bound.
+- `/review`, packet review and benchmark review enforce the owner and editorial cookie
   before rendering, including when READER_ACCOUNTS_ENABLED is false. Only explicit
   offline demo mode retains fixture review access. This is actual authorization,
   not protection by hiding a link.
 - Footer is transparent with a thin rule, a publisher logo, reader storage status
-  where relevant, information links and a collapsed management entry. No solid banner.
+  where relevant and information links, without a management entry. No solid banner.
 
 ## Reader information
 

@@ -10,23 +10,25 @@ import {fixtureQuestions} from '../tests/helpers/quizzes.mjs';
 import {createHash} from 'node:crypto';
 const restricted=process.argv.includes('--test-only');
 const siteOnly=process.argv.includes('--site-only');
+const ownerOnly=process.argv.includes('--owner-only'),missingOwner=process.argv.includes('--owner-missing');
+const revoked=new Set(),setupToken=String(Date.now()+600000)+'.'+'s'.repeat(43);
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const shift=n=>{const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 const template=JSON.parse(await readFile('content/publications/catalog.json','utf8')).releases.at(-1);
-const ids={alice:randomUUID(),bob:randomUUID(),paid:randomUUID(),expired:randomUUID()},records=new Map(),releases=new Map(),emails=[];
+const ids={alice:randomUUID(),bob:randomUUID(),paid:randomUUID(),expired:randomUUID(),unverified:randomUUID()},records=new Map(),releases=new Map(),emails=[];
 for(const day of [today,shift(-6),shift(-7)]){
  const r={...structuredClone(template),version:1,issueDate:day,jobId:randomUUID(),approvalMethod:'scheduled_auto'};
  r.editions=r.editions.map(e=>({...e,issueDate:day,reviewCopy:false,publishedAt:today+'T04:00:00Z'}));
  r.quizzes=Object.fromEntries(r.editions.flatMap(e=>e.articles.map(a=>[e.edition+':'+a.storyId,{version:'quiz-v1',sourceHash:createHash('sha256').update(JSON.stringify([a.headline,a.bodyParagraphs,a.vocabulary])).digest('hex'),questions:fixtureQuestions(a),review:{status:'pass',by:'model',issues:[]}}])));
  releases.set('dayday:web:v1:release:'+day,r);
 }
-const user=id=>({id,aud:'authenticated',role:'authenticated',email:Object.entries(ids).find(([,v])=>v===id)?.[0]+'@example.test',app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z'});
+const user=id=>({id,aud:'authenticated',role:'authenticated',email:id===ids.unverified?'alice@example.test':Object.entries(ids).find(([,v])=>v===id)?.[0]+'@example.test',email_confirmed_at:id===ids.unverified?null:'2026-01-01T00:00:00Z',app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z'});
 const jwt=id=>{const p=Buffer.from(JSON.stringify({sub:id,aud:'authenticated',role:'authenticated',exp:Math.floor(Date.now()/1000)+3600,iat:Math.floor(Date.now()/1000)})).toString('base64url'),s='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.'+p;return s+'.'+createHmac('sha256','synthetic').update(s).digest('base64url');};
 const session=id=>({access_token:jwt(id),refresh_token:'test-refresh',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,token_type:'bearer',user:user(id)});
 const json=(res,data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
 const service=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://localhost'),parts=[];for await(const part of req)parts.push(part);const text=Buffer.concat(parts).toString();
- if(url.pathname==='/auth/v1/user'){try{const id=JSON.parse(Buffer.from(req.headers.authorization.split(' ')[1].split('.')[1],'base64url')).sub;return json(res,user(id));}catch(e){console.log('synthetic auth error',e.message);return json(res,{message:'invalid'},401);}}
+ if(url.pathname==='/auth/v1/user'){try{const id=JSON.parse(Buffer.from(req.headers.authorization.split(' ')[1].split('.')[1],'base64url')).sub;if(!Object.values(ids).includes(id)||revoked.has(id))return json(res,{message:'invalid'},401);return json(res,user(id));}catch(e){console.log('synthetic auth error',e.message);return json(res,{message:'invalid'},401);}}
  if(url.pathname==='/auth/v1/otp'){emails.push({body:JSON.parse(text),redirect:url.searchParams.get('redirect_to')});return json(res,{});}
  if(url.pathname==='/auth/v1/token')return json(res,session(ids.alice));
  if(url.pathname==='/auth/v1/logout'){res.writeHead(204);return res.end();}
@@ -47,7 +49,7 @@ const service=createServer(async(req,res)=>{try{
  }catch(e){json(res,{message:e.message},500);}});
 await new Promise(r=>service.listen(0,'127.0.0.1',r));const dbOrigin='http://127.0.0.1:'+service.address().port,origin='http://127.0.0.1:4351';
 const anon=Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from('{"role":"anon"}').toString('base64url')+'.synthetic';
-const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:siteOnly?'false':'true',READER_AUTH_TEST_EMAIL:restricted?'alice@example.test':'',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',VERCEL:''},stdio:['ignore','pipe','pipe']});
+const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:siteOnly?'false':'true',READER_AUTH_TEST_EMAIL:restricted?'alice@example.test':'',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',EDITOR_OWNER_EMAIL:missingOwner?'':'alice@example.test',EDITOR_OWNER_USER_ID:'',EDITOR_SETUP_TOKEN:setupToken,VERCEL:''},stdio:['ignore','pipe','pipe']});
 let logs='',browser;app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 await mkdir('output/accounts-qa',{recursive:true});
 try{
@@ -59,11 +61,11 @@ try{
  await page.goto(origin+'/');
  const nav=page.getByRole('navigation',{name:'讀者導覽'});
  assert.equal(await nav.locator('a[href="/editor"],a[href="/review"],a[href="/admin"]').count(),0);
- await page.locator('.site-management summary').click();await page.getByRole('link',{name:'進入編輯室 →',exact:true}).waitFor();
+ assert.equal(await page.locator('.site-management,a[href="/editor"]').count(),0,'No management link in public footer');
  for(const path of ['/review','/review/'+template.packetId,'/review/benchmarks/unknown']){
-  const response=await guest.request.get(origin+path,{maxRedirects:0});assert.equal(response.status(),307,path);assert.equal(new URL(response.headers().location,origin).pathname,'/editor');
+  const response=await guest.request.get(origin+path,{maxRedirects:0});assert.equal(response.status(),307,path);assert.equal(new URL(response.headers().location,origin).pathname,'/account');
  }
- const editor=await context(),expires=String(Date.now()+3600000),token=expires+'.'+createHmac('sha256','synthetic-accounts-editor-secret-qa').update('dayday-editor:'+expires).digest('hex');
+ const editor=await context(ids.alice),expires=String(Date.now()+3600000),token=expires+'.'+createHmac('sha256','synthetic-accounts-editor-secret-qa').update('dayday-editor:'+expires+':owner:'+ids.alice).digest('hex');
  await editor.addCookies([{name:'dayday_editor',value:token,url:origin,httpOnly:true,sameSite:'Strict'}]);
  assert.equal((await editor.request.get(origin+'/review',{maxRedirects:0})).status(),200,'Unlocked editor retains review access');
  for(const path of ['/about','/disclaimer','/privacy','/terms','/login','/account','/issues']){
@@ -79,7 +81,45 @@ try{
   }
  }
  assert.equal((await guest.request.get(origin+'/robots.txt')).status(),200);assert.equal(emails.length,0);assert.deepEqual(errors,[]);
- await writeFile('output/accounts-qa/site-report.json',JSON.stringify({passed:true,checks:['reader-only top navigation','collapsed management entry','review guard with accounts disabled','unlocked review access','information pages and footers','login/account branding','desktop/mobile layout'],externalEmails:0,productionWrites:0},null,2));console.log('Public-site browser/access checks passed');
+ await writeFile('output/accounts-qa/site-report.json',JSON.stringify({passed:true,checks:['reader-only top navigation','no public management entry','owner and review guard with accounts disabled','unlocked review access','information pages and footers','login/account branding','desktop/mobile layout'],externalEmails:0,productionWrites:0},null,2));console.log('Public-site browser/access checks passed');
+ }else if(ownerOnly){
+ const password='synthetic-accounts-editor-secret-qa',guest=await context(),owner=await context(ids.alice);
+ const expires=String(Date.now()+3600000),legacy=expires+'.'+createHmac('sha256',password).update('dayday-editor:'+expires).digest('hex');
+ const bound=expires+'.'+createHmac('sha256',password).update('dayday-editor:'+expires+':owner:'+ids.alice).digest('hex');
+ const page=await guest.newPage();
+ for(const path of ['/','/about','/account','/issues','/login']){await page.goto(origin+path);assert.equal(await page.locator('a[href="/editor"]').count(),0,path+' must not expose management');}
+ const paths=['/editor','/editor/setup','/editor/accounts','/editor/jobs/'+randomUUID(),'/review','/review/'+template.packetId,'/review/benchmarks/unknown'];
+ for(const path of paths){const r=await guest.request.get(origin+path,{maxRedirects:0});assert.equal(r.status(),307,path);assert.equal(new URL(r.headers().location,origin).pathname,'/account');}
+ if(missingOwner){
+  for(const c of [guest,owner])assert.equal((await c.request.post(origin+'/api/editorial/session',{headers:{origin},data:{secret:password}})).status(),503);
+  await writeFile('output/accounts-qa/owner-missing-report.json',JSON.stringify({passed:true,checks:['missing owner configuration fails closed'],externalEmails:0,productionWrites:0},null,2));
+ }else{
+  for(const c of [guest,await context(ids.bob),await context(ids.paid),await context(ids.unverified)]){
+   await c.addCookies([{name:'dayday_editor',value:bound,url:origin,httpOnly:true,sameSite:'Strict'}]);
+   for(const path of ['/api/editorial/session','/api/editorial/jobs','/api/editorial/status'])assert.equal((await c.request.get(origin+path)).status(),401,path+' owner must be required even with an editor cookie');
+   assert.equal((await c.request.post(origin+'/api/editorial/session',{headers:{origin},data:{secret:password}})).status(),401,'Correct password alone must not unlock');
+   assert.equal((await c.request.post(origin+'/api/editorial/setup',{headers:{origin},data:{action:'inspect',secret:password}})).status(),401,'Setup password must not bypass owner check');
+   assert.equal((await c.request.get(origin+'/review',{maxRedirects:0})).status(),307);
+   const p=await c.newPage();await p.goto(origin+'/account');assert.equal(await p.locator('a[href="/editor"]').count(),0);await p.close();
+  }
+  const op=await owner.newPage();await op.goto(origin+'/account');await op.getByRole('link',{name:'進入編輯室 →',exact:true}).waitFor();
+  await op.goto(origin+'/about');assert.equal(await op.locator('a[href="/editor"]').count(),0,'Even the owner sees a reader-only public footer');
+  await op.goto(origin+'/editor');await op.getByLabel('管理密碼',{exact:true}).waitFor();
+  assert.equal((await owner.request.get(origin+'/review',{maxRedirects:0})).status(),307);
+  await owner.addCookies([{name:'dayday_editor',value:legacy,url:origin,httpOnly:true,sameSite:'Strict'}]);
+  assert.equal((await owner.request.get(origin+'/api/editorial/jobs')).status(),401,'Old password-only cookie must be invalid');
+  assert.equal((await owner.request.post(origin+'/api/editorial/session',{headers:{origin},data:{secret:password}})).status(),200);
+  assert.equal((await owner.request.get(origin+'/api/editorial/jobs')).status(),200);
+  assert.equal((await owner.request.get(origin+'/api/editorial/status')).status(),200);
+  assert.equal((await owner.request.get(origin+'/review',{maxRedirects:0})).status(),200);
+  const automation=await guest.request.post(origin+'/api/editorial/setup',{headers:{origin,authorization:'Bearer '+setupToken},data:{action:'reader-status'}});assert.equal(automation.status(),200,'Existing scoped automation remains functional');
+  assert.equal((await guest.request.post(origin+'/api/editorial/session',{headers:{origin,authorization:'Bearer '+setupToken},data:{secret:password}})).status(),401,'Automation cannot create an interactive editor session');
+  revoked.add(ids.alice);assert.equal((await owner.request.get(origin+'/api/editorial/jobs')).status(),401,'Revoked Auth session must invalidate editor access');revoked.delete(ids.alice);
+  await op.goto(origin+'/account');await op.getByRole('button',{name:'登出這個裝置',exact:true}).click();await op.waitForURL(origin+'/');assert.equal((await owner.cookies()).some(c=>c.name==='dayday_editor'),false);
+  assert.equal((await owner.request.get(origin+'/api/editorial/jobs')).status(),401);
+  await writeFile('output/accounts-qa/owner-report.json',JSON.stringify({passed:true,checks:['no public management links','guest/reader/paid/unverified owner denial','password-only and stolen-cookie rejection','owner-only account entry','owner plus password access','revoked session and logout rejection','scoped automation preserved'],externalEmails:0,productionWrites:0},null,2));
+ }
+ assert.equal(emails.length,0);console.log('Owner-only management checks passed');
  }else if(restricted){
  const denied=await context(ids.bob);
  assert.equal((await denied.request.get(origin+'/api/reader/sync')).status(),401,'Existing non-test sessions must not access cloud records');
