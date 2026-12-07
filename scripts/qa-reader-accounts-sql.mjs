@@ -1,0 +1,53 @@
+// PostgreSQL WASM verification, isolated in memory; no production credentials.
+import assert from 'node:assert/strict';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {PGlite} from '../output/accounts-sql-runtime/node_modules/@electric-sql/pglite/dist/index.js';
+const db=new PGlite(),alice=randomUUID(),bob=randomUUID();
+try{
+ await db.exec(`
+ create role anon;create role authenticated;create role service_role bypassrls;
+ create schema auth;create schema storage;
+ create table auth.users(id uuid primary key);
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ create table storage.buckets(id text primary key,name text,public boolean);
+ create table storage.objects(id uuid primary key default gen_random_uuid(),name text,bucket_id text);
+ alter table storage.objects enable row level security;
+ grant usage on schema public,auth,storage to anon,authenticated,service_role;
+ grant execute on function auth.uid() to authenticated,service_role;
+ `);
+ const initial=await readFile('supabase/migrations/202611170001_initial.sql','utf8');
+ await db.exec(initial.replace('create extension if not exists pgcrypto;',''));
+ const migration=await readFile('supabase/migrations/202612060001_reader_accounts.sql','utf8');
+ await db.exec(migration);await db.exec(migration);
+ await db.query('insert into auth.users(id) values($1),($2)',[alice,bob]);
+ await db.query("insert into public.reader_entitlements(user_id,plan,status) values($1,'paid','active')",[bob]);
+ const op=(key,value,when)=>({key,value,changed_at:when,op_id:randomUUID()});
+ const old=op('card:one',{name:'old'},'2026-01-01T00:00:00Z'),removed=op('card:one',null,'2026-01-02T00:00:00Z'),other=op('day:2026-01-01',true,'2026-01-01T00:00:00Z');
+ await db.exec('set role service_role');
+ for(const ops of [[old,other],[removed],[old]])await db.query('select public.reader_sync_apply($1,$2::jsonb)',[alice,JSON.stringify(ops)]);
+ await db.query('select public.reader_sync_apply($1,$2::jsonb)',[bob,JSON.stringify([other])]);
+ await db.exec('reset role');
+ const data=(await db.query('select record_key,value from public.reader_records where user_id=$1 order by record_key',[alice])).rows;
+ assert.equal(data.length,2);assert.equal(data[0].value,null,'An older offline operation cannot resurrect a deleted card');
+ await db.exec('set role authenticated');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[alice]);
+ assert.equal((await db.query('select * from public.reader_records')).rows.length,2);
+ assert.equal((await db.query('select * from public.reader_entitlements')).rows.length,0);
+ await assert.rejects(()=>db.query("insert into public.reader_entitlements(user_id,plan) values($1,'paid')",[alice]),/permission denied/);
+ await assert.rejects(()=>db.query("insert into public.reader_records(user_id,record_key,value,changed_at,op_id) values($1,'bad','true',now(),$2)",[bob,randomUUID()]),/permission denied/);
+ await assert.rejects(()=>db.query('select public.reader_sync_apply($1,$2::jsonb)',[bob,'[]']),/permission denied/);
+ assert.equal((await db.query("select public.reader_date_allowed((now() at time zone 'Asia/Taipei')::date-6) as yes")).rows[0].yes,true);
+ assert.equal((await db.query("select public.reader_date_allowed((now() at time zone 'Asia/Taipei')::date-7) as yes")).rows[0].yes,false);
+ await db.query("select set_config('request.jwt.claim.sub',$1,false)",[bob]);
+ assert.equal((await db.query('select * from public.reader_records')).rows.length,1);
+ assert.equal((await db.query("select public.reader_date_allowed(date '2026-01-01') as yes")).rows[0].yes,true);
+ await db.exec('reset role');await db.query("update public.reader_entitlements set paid_until=now()-interval '1 second' where user_id=$1",[bob]);
+ await db.exec('set role authenticated');
+ assert.equal((await db.query("select public.reader_date_allowed(date '2026-01-01') as yes")).rows[0].yes,false);
+ await db.exec('reset role;set role anon');
+ await assert.rejects(()=>db.query('select * from public.reader_records'),/permission denied/);
+ await db.exec('reset role');
+ assert.equal((await db.query("select count(*)::int n from pg_policies where tablename in ('reader_records','reader_entitlements') and cmd<>'SELECT'")).rows[0].n,0);
+ await mkdir('output/accounts-qa',{recursive:true});await writeFile('output/accounts-qa/sql-report.json',JSON.stringify({passed:true,checks:['additive migration and idempotent reapply','actual Postgres RLS owner isolation','client entitlement write refused','client record/RPC write refused','service atomic LWW and tombstones','seven-day SQL rule','paid expiry','anonymous data refused'],productionWrites:0},null,2));
+ console.log('PostgreSQL reader account isolation checks passed');
+}finally{await db.close();}

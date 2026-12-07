@@ -2,6 +2,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { EditionView } from '../schemas/edition';
 import {editionKeys} from '../../config/editions';
+import {journalSetting} from './account-journal';
 import {answerReview,beginReview,cardId,learningKey,localDay,makeCard,parseLearning,setStoryRead,storyKey,type LearningState} from './learning';
 
 const eventName = 'dayday-storage';
@@ -13,7 +14,8 @@ export function readSetting(key: string) {
   if (fallback.has(key)) return fallback.get(key) || null;
   try { return window.localStorage.getItem(key); } catch { persistent = false; return null; }
 }
-export function writeSetting(key: string, value: string | null) {
+export function writeSetting(key: string, value: string | null,remote=false) {
+  if(!remote){try{journalSetting(key,readSetting(key),value);}catch{persistent=false;}}
   try {
     if (value === null) window.localStorage.removeItem(key); else window.localStorage.setItem(key, value);
     fallback.delete(key);
@@ -41,7 +43,7 @@ export function useDeviceDay(){return useSyncExternalStore(subscribeDay,()=>loca
 
 export function useReadingProgress(issue: EditionView, scope: string) {
   const saved = useSyncExternalStore(subscribe, () => readSetting('dd-profile:' + scope), () => null);
-  const profile = saved && ['reader-1', 'reader-2', 'reader-3'].includes(saved) ? saved : 'reader-1';
+  const profile = !scope.startsWith('account:')&&saved && ['reader-1', 'reader-2', 'reader-3'].includes(saved) ? saved : 'reader-1';
   const keyFor=(edition:string,id:string)=>['dd',scope,profile,issue.issueDate,edition,id].join(':');
   const stateKey=learningKey(scope,profile);
   const raw=useSyncExternalStore(subscribe,()=>readSetting(stateKey),()=>null);

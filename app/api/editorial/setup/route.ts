@@ -2,10 +2,10 @@ import {cookies} from 'next/headers';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {json} from '../../../../lib/api';
-import {editorOrigin,editorSecret,equalSecret,editorToken,requireEditor,validSetupAuthorization,EDITOR_COOKIE} from '../../../../lib/editorial/web-auth';
+import {editorOrigin,editorSecret,editorIdentity,equalSecret,editorToken,requireEditor,validSetupAuthorization,EDITOR_COOKIE} from '../../../../lib/editorial/web-auth';
 import {requestBody,webError} from '../../../../lib/editorial/web-api';
 import {withSetupDatabase,inspectDatabase,initializeDatabase} from '../../../../lib/editorial/web-setup';
-import {documentStore,serviceDatabase,changeDocument,WEB_PREFIX} from '../../../../lib/editorial/web-store';
+import {documentStore,serviceDatabase,changeDocument,WEB_PREFIX,databaseConfiguration} from '../../../../lib/editorial/web-store';
 import {retryWebPdfs,retryWebGeneration,advanceWebJob} from '../../../../lib/editorial/web-jobs';
 import {jobKey,releaseKey,jobFingerprint} from '../../../../lib/editorial/web-jobs';
 import {dispatchWebPdfs} from '../../../../lib/pdf/dispatch';
@@ -20,10 +20,14 @@ import {NVIDIA_IMAGE_MODELS} from '../../../../lib/providers/image';
 import {runImageStudy} from '../../../../lib/editorial/image-study';
 import {acknowledgeBackfillUsage} from '../../../../lib/editorial/usage-recovery';
 import {extendBackfillImages} from '../../../../lib/editorial/image-budget-recovery';
+import {authConfiguration,accountsEnabled} from '../../../../lib/auth/config';
+import {readFile} from 'node:fs/promises';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=240;
 const schema=z.discriminatedUnion('action',[
+ z.object({action:z.literal('reader-status')}).strict(),
+ z.object({action:z.literal('reader-migrate')}).strict(),
  z.object({action:z.literal('inspect'),secret:z.string().min(1).max(512).optional()}).strict(),
  z.object({action:z.literal('initialize'),confirmedProjectUrl:z.url(),reviewed:z.literal(true)}).strict(),
  z.object({action:z.literal('verify')}).strict(),
@@ -49,9 +53,21 @@ export async function POST(req:Request){try{
  const automation=validSetupAuthorization(req.headers.get('authorization'));
  if(automation){/* Short-lived owner-provisioned setup token; no editor session. */}
  else if(input.action==='inspect'&&input.secret){
+  const ownerId=await editorIdentity();
   if(!equalSecret(input.secret,editorSecret()))throw Error('UNAUTHORIZED');
-  (await cookies()).set(EDITOR_COOKIE,editorToken(editorSecret()),{httpOnly:true,secure:process.env.VERCEL==='1'||new URL(req.url).protocol==='https:',sameSite:'strict',path:'/',maxAge:8*3600});
+  (await cookies()).set(EDITOR_COOKIE,editorToken(editorSecret(),undefined,ownerId),{httpOnly:true,secure:process.env.VERCEL==='1'||new URL(req.url).protocol==='https:',sameSite:'strict',path:'/',maxAge:8*3600});
  }else await requireEditor();
+ if(input.action==='reader-status'){
+  let configured=false;try{authConfiguration();configured=true;}catch{}
+  const db=serviceDatabase(),{error}=await db.from('reader_entitlements').select('user_id').limit(1);
+  return json({enabled:accountsEnabled(),authConfigured:configured,schemaReady:!error,projectUrl:databaseConfiguration().url});
+ }
+ if(input.action==='reader-migrate')return withSetupDatabase(async client=>{
+  const sql=await readFile('supabase/migrations/202612060001_reader_accounts.sql','utf8');
+  try{await client.query('begin');await client.query("set local lock_timeout='5s'");await client.query(sql);await client.query('commit');}
+  catch{await client.query('rollback');throw Error('SETUP_INITIALIZATION_FAILED');}
+  return json({readerSchemaInstalled:true});
+ });
  if(input.action==='job-detail')return json({job:await documentStore().get<WebJob>(jobKey(input.id))});
  if(input.action==='acknowledge-backfill-usage')return json(await acknowledgeBackfillUsage(documentStore(),input.id,input.notes,automation?'owner_setup':'editor_session'));
  if(input.action==='extend-backfill-images')return json(await extendBackfillImages(documentStore(),input.id,input.extraRequests,input.notes,automation?'owner_setup':'editor_session'));

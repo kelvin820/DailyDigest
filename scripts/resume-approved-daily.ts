@@ -5,6 +5,7 @@ import {jobFingerprint} from '../lib/editorial/web-jobs';
 import {newsPlanKey,type NewsPlan} from '../lib/editorial/news-config';
 import type {WebJob,WebRelease} from '../lib/editorial/web-types';
 import {quizzesReady} from '../lib/editorial/learning-quizzes';
+import {validSetupAuthorization} from '../lib/editorial/web-auth';
 const date=process.env.DD_APPROVED_DAILY_RECOVERY;
 if(!date||!['2026-12-06','2026-12-07'].includes(date)||process.env.VERCEL_ENV!=='production')throw Error('EXPLICIT_APPROVED_RECOVERY_REQUIRED');
 const config=databaseConfiguration();if(config.source!=='marketplace'||new URL(config.url||'').hostname!=='oaeihtxvtljnpzuxqtvc.supabase.co')throw Error('RECOVERY_PROJECT_MISMATCH');
@@ -12,14 +13,13 @@ const id=date==='2026-12-06'?'23fa1637-e626-4597-ba98-2a19e94c40ad':'f191bf82-e4
 const plan=await store.get<NewsPlan>(newsPlanKey(date)),job=await store.get<WebJob>(WEB_PREFIX+'job:'+id);
 if(plan?.jobId!==id||!job||job.issueDate!==date||job.facts.length!==4||date==='2026-12-06'&&(job.editions.length!==3||job.pdfs.length!==6))throw Error('RECOVERY_JOB_MISMATCH');
 const completePaper=job.editions.length===3,before=jobFingerprint(job),paid=Object.entries(job.checkpoints).filter(([,v])=>v.status==='success').map(([key,v])=>({key,inputHash:v.inputHash,outputHash:v.outputHash})),prior=await store.get<WebRelease>(WEB_PREFIX+'release:'+date);
-let cookie='';
+const automation=process.env.EDITOR_SETUP_TOKEN?.trim();
 async function post(path:string,body:unknown){
- const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',Origin:base,...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});
+ const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',Origin:base,...(automation?{Authorization:'Bearer '+automation}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});
  if(!r.ok)throw Error('RECOVERY_API_STATUS_'+r.status);return r;
 }
 if(!prior){
- const secret=process.env.EDITOR_ACTION_SECRET?.trim();if(!secret)throw Error('EDITOR_CONFIGURATION_REQUIRED');
- const login=await post('/api/editorial/session',{secret});cookie=login.headers.get('set-cookie')?.split(';')[0]||'';if(!cookie)throw Error('RECOVERY_SESSION_MISSING');
+ if(!validSetupAuthorization(automation?'Bearer '+automation:null))throw Error('RECOVERY_SHORT_LIVED_OWNER_AUTHORIZATION_REQUIRED');
  const response=await post('/api/editorial/setup',{action:'resume-daily',issueDate:date}),result=await response.json();
  if(result.id!==id||result.selectionPreserved!==true)throw Error('RECOVERY_SELECTION_CHANGED');
  console.log('APPROVED_DAILY_RESUMED '+JSON.stringify({date,id,runId:result.runId,existingPaperFingerprint:before}));

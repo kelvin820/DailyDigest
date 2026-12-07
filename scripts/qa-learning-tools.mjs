@@ -27,8 +27,7 @@ try{
  await first.getByText('本篇測驗 2／3 · 已保存本機成績',{exact:true}).waitFor();assert.equal(await first.locator('.quiz-feedback').count(),3);
  await page.reload();first=page.locator('.reading-quiz').first();await first.locator('summary').first().click();await first.getByText('本篇測驗 2／3 · 已保存本機成績',{exact:true}).waitFor();
  assert.match(await page.locator('.weekly-quiz-score').textContent(),/2.0／3/);
- await page.getByLabel('本機讀者',{exact:true}).selectOption('reader-2');assert.equal(await first.locator('.quiz-feedback').count(),0);
- await page.getByLabel('本機讀者',{exact:true}).selectOption('reader-1');await first.getByText(/本篇測驗 2／3/).waitFor();
+ assert.equal(await page.getByLabel('本機讀者',{exact:true}).count(),0);await first.getByText(/本篇測驗 2／3/).waitFor();
  await page.getByRole('button',{name:/國中版/}).click();await page.waitForURL('**edition=junior');await page.locator('.reading-quiz').first().waitFor();assert.equal(await page.locator('.quiz-feedback').count(),0);
  checks.push('twelve questions per edition, feedback/explanations, persisted 2/3 score, weekly average and profile/level isolation');
  const firstArticle=page.locator('.article').first();await firstArticle.locator('.article-speech select').selectOption('0.8');await firstArticle.getByRole('button',{name:'朗讀這篇',exact:true}).click();

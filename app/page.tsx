@@ -1,1 +1,13 @@
-import {Reader} from "../components/Reader";import {editionOf} from "../config/editions";import {getIssue} from "../lib/db/issues";import {pageMember} from "../lib/auth/server";import {taipeiDate} from "../lib/content/metrics";export const dynamic="force-dynamic";export default async function Home({searchParams}:{searchParams:Promise<{edition?:string}>}){const {scope}=await pageMember();const p=await getIssue(editionOf((await searchParams).edition));return p?<Reader issue={p} scope={scope} currentDate={taipeiDate()}/>:<main className="panel"><h1>DayDay Daily Digest</h1><p>還沒有已發布期刊。編輯完成審核後，這裡會出現四則故事。</p><a href="/admin">前往編輯室</a></main>}
+import {Reader} from '../components/Reader';
+import {SiteFooter} from '../components/SiteFooter';
+import {editionOf} from '../config/editions';
+import {getIssue} from '../lib/db/issues';
+import {pageMember} from '../lib/auth/server';
+import {taipeiDate} from '../lib/content/metrics';
+export const dynamic='force-dynamic';
+export default async function Home({searchParams}:{searchParams:Promise<{edition?:string}>}){
+ const {scope}=await pageMember();
+ const issue=await getIssue(editionOf((await searchParams).edition));
+ return issue?<Reader issue={issue} scope={scope} currentDate={taipeiDate()}/>:
+  <main className="panel"><h1><span className="site-wordmark">Daily Digest</span></h1><p>新一期正在準備中，請稍後再來閱讀。</p><SiteFooter/></main>;
+}

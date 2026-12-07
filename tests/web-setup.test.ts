@@ -22,13 +22,13 @@ test('setup refuses nonempty databases and mismatched confirmations before execu
  await assert.rejects(()=>initializeDatabase(client,project,project),/SETUP_DATABASE_NOT_EMPTY/);assert.equal(calls,1);
 });
 
-test('fresh setup uses the guarded fifteen-migration transaction and checks the result; failures roll back',async()=>{
+test('fresh setup includes reader accounts in the guarded sixteen-migration transaction; failures roll back',async()=>{
  let initialized=false,script='';
  const client={query:async(text:string)=>{
   if(text.startsWith('select'))return {rows:[{public_tables:initialized?15:0,buckets:initialized?3:0,initialized,editor_table:initialized,editor_rls:initialized}]};
   script=text;initialized=true;return {};
  }} as unknown as Pick<Client,'query'>;
- const result=await initializeDatabase(client,project,project);assert.equal(result.migrations,15);assert.equal(result.initialized,true);
+ const result=await initializeDatabase(client,project,project);assert.equal(result.migrations,16);assert.equal(result.initialized,true);
  assert.match(script,/DAYDAY_REQUIRES_EMPTY_PUBLIC_SCHEMA/);assert.match(script,/grant select, insert, update on table public.app_settings to service_role/);assert.match(script,/DAYDAY_PRIVATE_BUCKETS_REQUIRED/);
  assert.doesNotMatch(script,/drop\s+(?:table|schema)|truncate\s+table/i);
  let rollback=false;const failed={query:async(text:string)=>{if(text==='rollback'){rollback=true;return {};}if(text.startsWith('select'))return {rows:[{public_tables:0,buckets:0,initialized:false}]};throw Error('synthetic');}} as unknown as Pick<Client,'query'>;

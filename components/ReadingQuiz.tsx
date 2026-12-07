@@ -27,7 +27,7 @@ export function ReadingQuiz({quiz,scope,profile,date,storyId,edition}:{quiz:Publ
         {answered&&<div className={correct?'quiz-feedback quiz-correct':'quiz-feedback quiz-incorrect'} role="status"><strong>{correct?'答對了 ✓':'正確答案：'+String.fromCharCode(65+q.answer)}</strong><p lang="en">{q.explanation}</p><details><summary>回看原文依據</summary><blockquote lang="en">{q.evidenceQuote}</blockquote></details></div>}
       </fieldset>;
     })}
-    {saved?.completedAt&&<p className="quiz-total" role="status">本篇測驗 {saved.score}／3 · 已保存本機成績</p>}
+    {saved?.completedAt&&<p className="quiz-total" role="status">本篇測驗 {saved.score}／3 · {scope.startsWith('account:')?'已保存，連線後同步':'已保存本機成績'}</p>}
   </details>;
 }
 export function WeeklyQuizScore({scope,profile,today}:{scope:string;profile:string;today:string}){
