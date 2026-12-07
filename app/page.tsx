@@ -9,5 +9,5 @@ export default async function Home({searchParams}:{searchParams:Promise<{edition
  const {scope}=await pageMember();
  const issue=await getIssue(editionOf((await searchParams).edition));
  return issue?<Reader issue={issue} scope={scope} currentDate={taipeiDate()}/>:
-  <main className="panel"><h1>Daily Digest <small>by DayDay</small></h1><p>新一期正在準備中，請稍後再來閱讀。</p><SiteFooter/></main>;
+  <main className="panel"><h1><span className="site-wordmark">Daily Digest</span></h1><p>新一期正在準備中，請稍後再來閱讀。</p><SiteFooter/></main>;
 }

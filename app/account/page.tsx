@@ -9,7 +9,7 @@ export const dynamic='force-dynamic';
 export const metadata={title:'我的帳號｜Daily Digest by DayDay',robots:{index:false,follow:false}};
 export default async function Account({searchParams}:{searchParams:Promise<{locked?:string;message?:string;next?:string}>}){
  const account=await readerAccount(),p=await searchParams;
- return <main className="panel account-room"><nav><Link href="/">← 返回閱讀</Link> · <Link href="/issues">出刊日曆</Link></nav><h1 className="account-product">Daily Digest <small>by DayDay</small></h1><h2>我的帳號</h2>
+ return <main className="panel account-room"><nav><Link href="/">← 返回閱讀</Link> · <Link href="/issues">出刊日曆</Link></nav><h1 className="account-product"><span className="site-wordmark">Daily Digest</span></h1><h2>我的帳號</h2>
  {p.locked&&<p role="status">{account.id?'這一期需要付費會員資格。':'登入免費帳號可閱讀最近 7 天的期刊；更早的期刊需要付費會員資格。'}</p>}
  {account.id?<><p>{account.email}</p><p>目前資格：{account.plan==='admin'?'管理員':account.plan==='paid'?'付費會員 · 完整歷史期刊':'免費帳號 · 最近 7 天'}</p><AccountSync scope={'account:'+account.id} allowImport/><form action={logout}><button type="submit">登出這個裝置</button></form></>:
  <><p>目前為訪客，閱讀最新一期。紀錄只保留在此瀏覽器的一位本機讀者中。</p><Link className="account-link" href={'/login?next='+encodeURIComponent(p.next||'/account')}>{accountsEnabled()?'註冊／登入免費帳號':'帳號功能準備中'}</Link></>}

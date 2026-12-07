@@ -73,7 +73,7 @@ try{
  }
  for(const width of [1280,390]){
   await page.setViewportSize({width,height:960});
-  for(const [path,name]of [['/','home'],['/login','login'],['/account','account'],['/privacy','privacy']]){
+  for(const [path,name]of [['/','home'],['/about','about'],['/login','login'],['/account','account'],['/privacy','privacy']]){
    await page.goto(origin+path);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),path+' mobile overflow');
    await page.screenshot({path:'output/accounts-qa/site-'+name+'-'+width+'.png',fullPage:true});
   }

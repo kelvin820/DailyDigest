@@ -39,10 +39,14 @@ no email form; the internal account Preview was not promoted there.
 
 ## Product and entry points
 
-- Product name: **Daily Digest by DayDay**. Login/account show Daily Digest as
-  the primary heading and by DayDay as a smaller publisher attribution. Browser
-  titles and share labels use the same product name. The newspaper masthead
-  remains DAILY DIGEST without an extra byline.
+- Product name: **Daily Digest by DayDay** in browser titles and share labels.
+  Per the owner's visual correction, page headings omit the repeated by DayDay
+  attribution; the publisher logo remains in the footer. Information pages have
+  one heading rather than a duplicate product line above the page title. About,
+  login/account and the empty-issue heading use the existing elementary Playfair
+  masthead face, capitalization and proportions through `.site-wordmark`.
+  The newspaper masthead remains unchanged. About's source/creation paragraph
+  uses the owner's supplied wording verbatim.
 - Top reader navigation: issue calendar, reading records/account, about.
   There are no editor/review/admin links in that navigation or the empty-issue CTA.
 - Editorial access: bookmark `/editor`, or expand **網站管理** in the footer,
