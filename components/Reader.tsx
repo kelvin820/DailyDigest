@@ -14,6 +14,7 @@ import {ArticleSpeech,useArticleSpeech} from './ArticleSpeech';
 import {ArticleShare,CompletionShare} from './ArticleShare';
 import {streak} from '../lib/reader/learning';
 import {AccountSync} from './AccountSync';
+import {SiteFooter} from './SiteFooter';
 
 export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scope:string;currentDate:string;storyId?:string}){
   const router=useRouter(),progress=useReadingProgress(issue,scope),today=useDeviceDay();
@@ -34,8 +35,8 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     router.push('/issues/'+issue.issueDate+(storyId?'/stories/'+storyId:'')+'?edition='+e);
   }
   return <main className={'newspaper '+issue.edition} style={{'--paper':conf.paper,'--accent':conf.accent} as React.CSSProperties}>
-    <div className="utility"><Link href="/" className="brand-home" aria-label="DayDay Inc. 首頁"><BrandLogo/></Link>
-      <nav><Link href="/editor">編輯室</Link><Link href="/review">出刊審核</Link><Link href="/issues">已出刊</Link>{issue.isDemo&&<Link href="/admin">編輯室 <ArrowUpRight size={13}/></Link>}</nav>
+    <div className="utility"><Link href="/" className="brand-home" aria-label="Daily Digest by DayDay 首頁"><BrandLogo/></Link>
+      <nav aria-label="讀者導覽"><Link href="/issues">出刊日曆</Link><Link href="/account">{scope.startsWith('account:')?'我的帳號':'閱讀紀錄'}</Link><Link href="/about">關於</Link></nav>
     </div>
     <header className="masthead"><div className="masthead-top"><span>THE WORLD, A LITTLE EVERY DAY.</span><span>{issue.isDemo?'SAMPLE ISSUE':issue.reviewCopy?'PREVIEW EDITION':'DAILY EDITION'}</span></div>
       <h1>{issue.edition==='senior'?'DAILY DIGEST':<span className="masthead-wordmark">DAILY DIGEST</span>}</h1>
@@ -59,6 +60,6 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <div className="end-note"><span>✦</span><h2>{read.length===count?'今天的'+cn+'則，讀完了！':'A little reading. A wider world.'}</h2><p>{read.length===count?'辛苦了，留一點好奇心給明天。':'每天一點英文，認識更大的世界。'}</p></div>
     <VocabularyNotebook key={scope+':'+profile} state={learning} today={today} onBegin={progress.beginReview} onAnswer={progress.answerReview} onRemove={progress.removeWord}/>
     <WeeklyReading state={learning} today={today} issueDate={issue.issueDate} edition={issue.edition}><WeeklyQuizScore scope={scope} profile={profile} today={today}/></WeeklyReading>
-    <footer className="publisher-footer"><BrandLogo/><span>{canPersist?(scope.startsWith('account:')?'閱讀紀錄在此裝置暫存，連線後同步到帳號':'閱讀紀錄儲存在此瀏覽器'):'瀏覽器未允許儲存，重整後可能清除閱讀紀錄'}</span></footer>
+    <SiteFooter>{canPersist?(scope.startsWith('account:')?'閱讀紀錄在此裝置暫存，連線後同步到帳號':'閱讀紀錄儲存在此瀏覽器'):'瀏覽器未允許儲存，重整後可能清除閱讀紀錄'}</SiteFooter>
   </main>;
 }

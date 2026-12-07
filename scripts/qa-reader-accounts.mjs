@@ -9,6 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fixtureQuestions} from '../tests/helpers/quizzes.mjs';
 import {createHash} from 'node:crypto';
 const restricted=process.argv.includes('--test-only');
+const siteOnly=process.argv.includes('--site-only');
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const shift=n=>{const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 const template=JSON.parse(await readFile('content/publications/catalog.json','utf8')).releases.at(-1);
@@ -46,14 +47,40 @@ const service=createServer(async(req,res)=>{try{
  }catch(e){json(res,{message:e.message},500);}});
 await new Promise(r=>service.listen(0,'127.0.0.1',r));const dbOrigin='http://127.0.0.1:'+service.address().port,origin='http://127.0.0.1:4351';
 const anon=Buffer.from('{"alg":"HS256"}').toString('base64url')+'.'+Buffer.from('{"role":"anon"}').toString('base64url')+'.synthetic';
-const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:'true',READER_AUTH_TEST_EMAIL:restricted?'alice@example.test':'',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',VERCEL:''},stdio:['ignore','pipe','pipe']});
+const app=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','4351'],{env:{...process.env,READING_MODE:'public',READER_ACCOUNTS_ENABLED:siteOnly?'false':'true',READER_AUTH_TEST_EMAIL:restricted?'alice@example.test':'',APP_URL:origin,DAILY_DIGEST_SUPABASE_URL:dbOrigin,DAILY_DIGEST_SUPABASE_SECRET_KEY:'sb_secret_accounts-qa',DAILY_DIGEST_SUPABASE_PUBLISHABLE_KEY:anon,EDITOR_ACTION_SECRET:'synthetic-accounts-editor-secret-qa',VERCEL:''},stdio:['ignore','pipe','pipe']});
 let logs='',browser;app.stdout.on('data',d=>logs+=d);app.stderr.on('data',d=>logs+=d);
 await mkdir('output/accounts-qa',{recursive:true});
 try{
  for(let i=0;;i++){try{if((await fetch(origin+'/login')).ok)break;}catch{}if(i>120)throw Error('APP_START_FAILED '+logs);await delay(250);}
  browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
  const contexts=[],errors=[];async function context(id){const c=await browser.newContext({viewport:{width:1280,height:960}});contexts.push(c);if(id)await c.addCookies([{name:'sb-127-auth-token',value:'base64-'+Buffer.from(JSON.stringify(session(id))).toString('base64url'),url:origin,sameSite:'Lax'}]);return c;}
- if(restricted){
+ if(siteOnly){
+ const guest=await context(),page=await guest.newPage();page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(origin+'/');
+ const nav=page.getByRole('navigation',{name:'讀者導覽'});
+ assert.equal(await nav.locator('a[href="/editor"],a[href="/review"],a[href="/admin"]').count(),0);
+ await page.locator('.site-management summary').click();await page.getByRole('link',{name:'進入編輯室 →',exact:true}).waitFor();
+ for(const path of ['/review','/review/'+template.packetId,'/review/benchmarks/unknown']){
+  const response=await guest.request.get(origin+path,{maxRedirects:0});assert.equal(response.status(),307,path);assert.equal(new URL(response.headers().location,origin).pathname,'/editor');
+ }
+ const editor=await context(),expires=String(Date.now()+3600000),token=expires+'.'+createHmac('sha256','synthetic-accounts-editor-secret-qa').update('dayday-editor:'+expires).digest('hex');
+ await editor.addCookies([{name:'dayday_editor',value:token,url:origin,httpOnly:true,sameSite:'Strict'}]);
+ assert.equal((await editor.request.get(origin+'/review',{maxRedirects:0})).status(),200,'Unlocked editor retains review access');
+ for(const path of ['/about','/disclaimer','/privacy','/terms','/login','/account','/issues']){
+  await page.goto(origin+path);assert.equal(await page.getByRole('navigation',{name:'網站資訊'}).count(),1,path);
+  assert.equal(await page.getByRole('heading',{name:'登入 DayDay',exact:true}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'我的 DayDay',exact:true}).count(),0);
+ }
+ for(const width of [1280,390]){
+  await page.setViewportSize({width,height:960});
+  for(const [path,name]of [['/','home'],['/login','login'],['/account','account'],['/privacy','privacy']]){
+   await page.goto(origin+path);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),path+' mobile overflow');
+   await page.screenshot({path:'output/accounts-qa/site-'+name+'-'+width+'.png',fullPage:true});
+  }
+ }
+ assert.equal((await guest.request.get(origin+'/robots.txt')).status(),200);assert.equal(emails.length,0);assert.deepEqual(errors,[]);
+ await writeFile('output/accounts-qa/site-report.json',JSON.stringify({passed:true,checks:['reader-only top navigation','collapsed management entry','review guard with accounts disabled','unlocked review access','information pages and footers','login/account branding','desktop/mobile layout'],externalEmails:0,productionWrites:0},null,2));console.log('Public-site browser/access checks passed');
+ }else if(restricted){
  const denied=await context(ids.bob);
  assert.equal((await denied.request.get(origin+'/api/reader/sync')).status(),401,'Existing non-test sessions must not access cloud records');
  assert.equal((await denied.request.get(origin+'/api/issues/'+shift(-6))).status(),401);
@@ -63,7 +90,7 @@ try{
  await page.getByText('此預備版僅供指定帳號測試。',{exact:true}).waitFor();assert.equal(emails.length,0,'Rejected addresses must not invoke email provider');
  await page.getByLabel('電子郵件',{exact:true}).fill('ALICE@example.test');await page.getByRole('button',{name:'寄送登入連結'}).click();
  await page.getByText(/登入信已寄出/).waitFor();assert.equal(emails.length,1);assert.equal(emails[0].body.email,'alice@example.test');assert.equal(new URL(emails[0].redirect).origin,origin);
- await page.goto(origin+'/auth/callback?code=synthetic&next=%2Faccount');await page.getByRole('heading',{name:'我的 DayDay'}).waitFor();await page.getByText('alice@example.test',{exact:true}).waitFor();
+ await page.goto(origin+'/auth/callback?code=synthetic&next=%2Faccount');await page.getByRole('heading',{name:'我的帳號',exact:true}).waitFor();await page.getByText('alice@example.test',{exact:true}).waitFor();
  assert.equal(new URL(page.url()).origin,origin);await page.getByText(/已同步到帳號/).waitFor();assert.equal((await auth.request.get(origin+'/api/reader/sync')).status(),200);
  assert.equal((await auth.cookies()).find(c=>c.name==='sb-127-auth-token').httpOnly,true);
  await writeFile('output/accounts-qa/test-only-report.json',JSON.stringify({passed:true,checks:['non-test login rejected before email','non-test existing session denied','normalized allowed email','PKCE callback and HTTP-only cookie','allowed account sync'],externalEmails:0,productionWrites:0},null,2));console.log('Internal-only account checks passed');
@@ -100,7 +127,7 @@ try{
  const auth=await context(),login=await auth.newPage();
  await login.goto(origin+'/?edition=elementary');await login.locator('.article').nth(2).getByRole('button',{name:'讀完了 ○',exact:true}).click();
  await login.goto(origin+'/login');await login.getByLabel('電子郵件',{exact:true}).fill('alice@example.test');await login.getByRole('button',{name:'寄送登入連結'}).click();await login.getByText(/登入信已寄出/).waitFor();assert.equal(emails.length,1);assert.ok(emails[0].redirect.startsWith(origin+'/auth/callback'));
- await login.goto(origin+'/auth/callback?code=synthetic&next=%2Faccount');await login.getByRole('heading',{name:'我的 DayDay'}).waitFor();
+ await login.goto(origin+'/auth/callback?code=synthetic&next=%2Faccount');await login.getByRole('heading',{name:'我的帳號',exact:true}).waitFor();
  assert.equal(new URL(login.url()).origin,origin,'Auth callback must retain the public site origin even when Next normalizes request.url to localhost');
  await login.getByText('alice@example.test',{exact:true}).waitFor();
  assert.equal((await auth.cookies()).find(c=>c.name==='sb-127-auth-token').httpOnly,true);

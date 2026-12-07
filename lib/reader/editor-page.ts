@@ -1,8 +1,8 @@
 import 'server-only';
 import {redirect} from 'next/navigation';
-import {accountsEnabled} from '../auth/config';
+import {readingMode} from './mode.mjs';
 import {requireEditor} from '../editorial/web-auth';
 export async function readerReviewGuard(){
- if(!accountsEnabled())return;
+ if(readingMode()==='demo')return;
  try{await requireEditor();}catch{redirect('/editor');}
 }

@@ -34,7 +34,7 @@ export async function drawShareCard(data:ShareCard){
   block(ctx,data.headline,64,340,952,82,4,serif);
   rule(780);if(data.word){ctx.fillStyle=conf.accent;block(ctx,data.word.term,64,814,952,40,1,sans,'600');ctx.fillStyle='#20201e';block(ctx,data.word.meaning,64,869,952,30,2,sans);}
  }
- rule(967);ctx.font=`25px ${sans}`;ctx.fillText('DayDay Daily Digest',64,990);
+ rule(967);ctx.font=`25px ${sans}`;ctx.fillText('Daily Digest by DayDay',64,990);
  ctx.textAlign='right';ctx.font=`18px ${sans}`;ctx.fillText(new URL(data.url).host,1016,995);ctx.textAlign='left';
  // The complete edition-specific link remains readable in the downloaded image.
  block(ctx,data.url,64,1029,952,16,2,sans);
