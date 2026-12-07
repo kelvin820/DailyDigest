@@ -10,6 +10,12 @@ authorization itself is not evidence of a successful release.
 
 ## Production release for private acceptance
 
+The owner's next About revision adds “每天四個故事，看懂天下事” immediately
+after the opening introduction, followed by the four supplied editorial slots:
+major news, surprising discoveries/animals/inventions, people/culture/life,
+and a flexible final choice. This is reader-facing copy; it does not regenerate
+content or change the selection pipeline. Deployment of this addition is pending.
+
 The authorized revision `cf41463b28f238e481c98af4653b02bce6be9a25` is now on
 GitHub `main` and `codex/reader-accounts`. It includes the latest released
 `d69dbb8` publication-watchdog and recovery fixes plus the refined About copy.
