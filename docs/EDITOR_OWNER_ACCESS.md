@@ -25,8 +25,8 @@ Cron 與內部 PDF 使用既有伺服器憑證，不依賴讀者瀏覽器的登�
 - `--site-only`：確認公開頁面移除入口及審核頁的帳號檢查。
 - 一般帳號同步與完整出刊驗證工具使用獨立合成站主；不寄出真實郵件，不以假登入冒稱正式帳號驗收。
 
-目前本機結果：209 項單元測試、正式 build／型別、修改範圍 lint、站主權限、缺少站主設定、公開頁面及原有帳號同步驗證均通過。擴大執行 `qa-web-editorial.mjs` 時，站主解鎖、模型兩次與六份 PDF 已完成，但在 PDF 續作的彩色檔上傳次數斷言遇到 `2 !== 1`；不把這份完整舊流程測試列為通過，亦未放寬其斷言或修改 PDF 生產程式。紀錄 `.runtime/editor-owner-editorial-qa.log` 與 `output/web-editorial/failure.log`。目前排程 workflow 的隔離驗證仍在進行。
+目前本機結果：209 項單元測試、正式 build／型別、修改範圍 lint、站主權限、缺少站主設定、公開頁面及原有帳號同步驗證均通過。擴大執行 `qa-web-editorial.mjs` 時，站主解鎖、模型兩次與六份 PDF 已完成，但在 PDF 續作的彩色檔上傳次數斷言遇到 `2 !== 1`；不把這份完整舊流程測試列為通過，亦未放寬其斷言或修改 PDF 生產程式。紀錄 `.runtime/editor-owner-editorial-qa.log` 與 `output/web-editorial/failure.log`。另以 `qa-news-workflow.mjs --api-only` 完成目前排程 workflow 的隔離驗證：真實 Next／Workflow／PDF、外部合成服務，包含十二篇／十二圖／六份 PDF、自動發布、重試及獨立每週詞表；這一輪沒有桌面瀏覽器關頁操作，不把 API-only 結果稱為完整人工瀏覽驗收。
 
 正式站的個人操作方式：用既有私人帳號登入 → 我的帳號 → 網站管理 → 進入編輯室 → 管理密碼。這項變更不解決郵件寄送額度，實際登入仍須完成既有 email 流程；Google OAuth 尚未啟用。
 
-部署與實際測試結果待完成後補入讀者網站交接。
+已部署至正式站，來源 `4584b0d`，最終部署 `dpl_EPpDtLhzhp2jS9oP6HZAHG18eQLj`（READY）。18 項正式站匿名檢查通過：公開頁無入口，管理頁 307 回 `/account`，互動管理 API 401；既有文章及抽查 PDF 雜湊一致。真正的站主登入、個人資料同步仍待使用者操作，未代寄登入信。完整部署證據見 [讀者網站交接](PUBLIC_SITE_RELEASE.md)。

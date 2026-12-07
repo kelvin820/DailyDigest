@@ -10,11 +10,28 @@ authorization itself is not evidence of a successful release.
 
 ## Production release for private acceptance
 
-The owner requested removing public management links and requiring their own
-verified account before interactive management access. The new implementation
-is described in [owner management access](EDITOR_OWNER_ACCESS.md); deployment
-and final checks for that change are pending. It supersedes the earlier public
-collapsed-footer entry once released.
+The owner-only management revision `4584b0d` is now on main and Production.
+It removes public management links and requires the configured verified owner
+before interactive management access; see [owner access](EDITOR_OWNER_ACCESS.md).
+The tested Production build `dpl_38Hr6nXKQz57bUkp64cq9daWjmE7` was promoted;
+the final matching Git-main deployment is READY on the public hostname as
+`dpl_EPpDtLhzhp2jS9oP6HZAHG18eQLj`
+(`daily-digest-l50hbh7wa-ckm13.vercel.app`). Production has the owner's private
+`EDITOR_OWNER_EMAIL` configured as a server-only Secret. This supersedes the
+earlier public collapsed-footer entry.
+
+209 unit tests, build/type checks, changed-file lint, owner-only/missing-owner
+browser checks, public-site checks and reader sync passed. The API-only current
+news workflow passed with synthetic external services, real Next/Workflow/PDF,
+including automatic publication and independent weekly PDFs. The live public
+site passed 18 anonymous navigation/page/API checks; its three 2026-12-07
+edition payloads and junior color PDF hashes remain unchanged. Browser inspection
+confirmed that the guest account page has no management link. A 10-minute error
+query on the final deployment returned zero records. No real email or reader
+data writes were performed by these checks. Actual owner sign-in remains a
+manual acceptance step. One separate archive-editor PDF retry regression failed
+its upload-count assertion; its failure is retained in the owner-access document
+and is not counted as a passing full workflow test.
 
 The owner's next About revision adds “每天四個故事，看懂天下事” immediately
 after the opening introduction, followed by the four supplied editorial slots:
