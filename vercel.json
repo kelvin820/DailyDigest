@@ -3,6 +3,7 @@
   "fluid": true,
   "crons": [
     {"path":"/api/cron/daily","schedule":"0 16 * * *"},
-    {"path":"/api/cron/weekly-vocabulary","schedule":"0 4 * * 0"}
+    {"path":"/api/cron/weekly-vocabulary","schedule":"0 4 * * 0"},
+    {"path":"/api/cron/publication-watchdog","schedule":"*/15 * * * *"}
   ]
 }
