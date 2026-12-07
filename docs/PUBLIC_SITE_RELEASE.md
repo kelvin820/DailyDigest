@@ -47,6 +47,12 @@ no email form; the internal account Preview was not promoted there.
   masthead face, capitalization and proportions through `.site-wordmark`.
   The newspaper masthead remains unchanged. About's source/creation paragraph
   uses the owner's supplied wording verbatim.
+- About is centered on the product purpose: daily English reading for students,
+  connection to current events, three levels for the same topics, and vocabulary,
+  comprehension, listening, print and reading-history tools that support practice.
+  AI is mentioned in the final source/creation disclosure, not used as the lead
+  selling point. The About page no longer leads into unfinished account/payment
+  plans; current account availability remains explained on the account/legal pages.
 - Top reader navigation: issue calendar, reading records/account, about.
   There are no editor/review/admin links in that navigation or the empty-issue CTA.
 - Editorial access: bookmark `/editor`, or expand **網站管理** in the footer,
