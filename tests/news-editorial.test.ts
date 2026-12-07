@@ -57,7 +57,7 @@ test('daily scheduling uses saved manual choices, otherwise LLM choices; an exis
   const store=new Memory(),round=await readyRound(store),ids=round.candidates.slice(5,9).map(c=>c.id);
   await selectNews(store,today(),round.id,manual?ids:ids.slice(0,2));
   let refreshes=0;const plan=await prepareScheduledJob(store,today(),{refresh:async()=>{refreshes++;return readyRound(store);}});assert.equal(refreshes,manual?0:1);assert.equal(plan.skip,false);if(plan.skip)throw Error('Unexpected skip');
-  const job=(await store.get<WebJob>(jobKey(plan.id)))!;assert.equal(job.input.kind,'news');assert.deepEqual(job.intakeCandidates!.map(c=>c.id),manual?ids:round.recommendedIds);assert.equal(job.execution,'workflow');assert.equal(job.usage.calls,0);
+  const job=(await store.get<WebJob>(jobKey(plan.id)))!;assert.equal(job.input.kind,'news');if(job.input.kind==='news')assert.equal(job.input.autoSelect,!manual);assert.deepEqual(job.intakeCandidates!.map(c=>c.id),manual?ids:round.recommendedIds);assert.equal(job.execution,'workflow');assert.equal(job.usage.calls,0);
   job.status='needs_attention';job.activeStep='unknown-paid-request';store.rows.set(jobKey(job.id),job);
   const resumed=await prepareScheduledJob(store,today());assert.equal(resumed.skip,false);if(!resumed.skip)assert.equal(resumed.id,job.id);
  }
@@ -65,6 +65,16 @@ test('daily scheduling uses saved manual choices, otherwise LLM choices; an exis
  assert.deepEqual(scheduleTimes('2026-11-21','12:00','09:00'),{publishAt:'2026-11-21T04:00:00.000Z',prepareAt:'2026-11-21T01:00:00.000Z'});
  assert.equal(defaultNewsSettings.selectionTime,'09:00');assert.equal(defaultNewsSettings.publishTime,'12:00');
  assert.equal(newsSettingsSchema.safeParse({...defaultNewsSettings,selectionTime:'12:00'}).success,false);
+});
+
+test('four saved AI choices remain automatic and do not acquire a manual hold at the selection deadline',async()=>{
+ process.env.LLM_API_KEY='synthetic';const store=new Memory(),round=await readyRound(store);
+ await selectNews(store,today(),round.id,round.recommendedIds,'llm');
+ let refreshes=0;const result=await prepareScheduledJob(store,today(),{refresh:async()=>{refreshes++;return readyRound(store);}});
+ assert.equal(refreshes,1);assert.equal(result.skip,false);if(result.skip)throw Error('Unexpected skip');
+ const job=(await store.get<WebJob>(jobKey(result.id)))!;
+ assert.equal(job.input.kind,'news');if(job.input.kind==='news')assert.equal(job.input.autoSelect,true);
+ assert.equal((await store.get<NewsPlan>(newsPlanKey(today())))!.selectedBy,'llm');
 });
 test('fact extraction rejects invented evidence and keeps unknown event dates unknown',async()=>{
  const c=candidates()[0],quote='Researchers reported a new finding after observing animals for several weeks.';

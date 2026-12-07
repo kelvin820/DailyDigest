@@ -39,6 +39,7 @@ export type WebJob={version:number;id:string;createdAt:string;updatedAt:string;i
  campaignId?:string;
  additionalNewsCandidates?:NewsCandidate[];recoveryRounds?:string[];
  sourceRecoveryVersion?:number;
+ storyReplacements?:{at:string;slot:number;from:string;to:string;reason:string;edition:'elementary'|'junior'|'senior';roleFallback:boolean}[];
 };
 export type WebRelease={version:number;jobId:string;fingerprint:string;issueDate:string;createdAt:string;releasedAt:string;approvalMethod:'web_manual'|'scheduled_auto';editions:EditionView[];pdfs:WebPdf[];learningVersion?:'quiz-v1';quizzes?:Record<string,LearningQuiz>};
 

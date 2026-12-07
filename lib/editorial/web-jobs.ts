@@ -94,6 +94,40 @@ export async function createWebJob(store:DocumentStore,id:string,raw:unknown){
 }
 
 class NextStep extends Error {}
+
+// A settled editorial rejection cannot improve by replaying the same three
+// cached attempts. Replace only that story in automatically selected daily jobs.
+export async function retryAutomaticNewsStory(store:DocumentStore,id:string){
+ const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
+ const failed=job.error?.match(/^NEEDS_REVIEW:([^:]+):(elementary|junior|senior)$/);
+ if(!failed||job.status!=='needs_attention'||job.input.kind!=='news'||!job.input.autoSelect||job.campaignId||job.editions.length||job.activeStep||job.quizRequest||job.lease&&job.lease.expiresAt>Date.now())return job;
+ if(await store.get<WebRelease>(releaseKey(job.issueDate)))return job;
+ const index=job.intakeCandidates?.findIndex(c=>'news-'+c.id.slice(0,24)===failed[1])??-1;
+ if(index<0||!job.facts.some(f=>f.story_id===failed[1]))return job;
+ const day=job.activeUsageDay??taipeiDate(new Date(job.updatedAt));
+ const usage=await store.get<{reservations:{jobId:string;status:string;acknowledgedAt?:string}[]}>(WEB_PREFIX+'usage:'+day);
+ if(usage?.reservations.some(r=>r.jobId===id&&(r.status==='reserved'||r.status==='unknown'&&!r.acknowledgedAt)))return job;
+ const replacements=job.storyReplacements??[];
+ const stop=async(code:string)=>{job.error=code;event(job,code+' · '+failed[1]+' · 原有稿件與用量保留');await saveJob(store,job);return job;};
+ if(replacements.length>=4||replacements.filter(r=>r.slot===index).length>=2)return stop('AUTO_STORY_REPLACEMENT_LIMIT');
+ const round=await store.get<NewsRound>(newsRoundKey(job.input.roundId));
+ if(!round||round.status!=='ready'||round.issueDate!==job.issueDate||round.purpose&&round.purpose!=='publication')return stop('AUTO_STORY_SHORTLIST_UNAVAILABLE');
+ const previous=job.intakeCandidates![index],others=job.intakeCandidates!.filter((_,i)=>i!==index);
+ const originalId=job.input.sourceIds[index],role=round.recommendations?.find(r=>r.id===originalId)?.role;
+ const rejected=new Set([...(job.rejectedNewsIds??[]),previous.id,...replacements.map(r=>r.from)]);
+ const choices=round.candidates.filter(c=>c.angle&&!rejected.has(c.id)&&!others.some(o=>o.id===c.id||o.eventKey&&o.eventKey===c.eventKey));
+ const fits=(c:typeof previous)=>!role||role==='wildcard'||!!c.angle?.roles.includes(role);
+ choices.sort((a,b)=>Number(fits(b))-Number(fits(a))||
+  (role==='current'?(b.attention?.score??0)-(a.attention?.score??0):0)||(b.score??0)-(a.score??0));
+ const next=choices[0];if(!next)return stop('AUTO_STORY_SHORTLIST_EXHAUSTED');
+ job.storyReplacements=[...replacements,{at:new Date().toISOString(),slot:index,from:previous.id,to:next.id,reason:job.error!,edition:failed[2] as 'elementary'|'junior'|'senior',roleFallback:!fits(next)}];
+ job.rejectedNewsIds=[...new Set([...(job.rejectedNewsIds??[]),previous.id])];
+ job.intakeCandidates=job.intakeCandidates!.map((c,i)=>i===index?structuredClone(next):c);
+ job.facts=job.facts.filter(f=>f.story_id!==failed[1]);
+ job.status='pending';job.error=null;delete job.waitUntil;
+ event(job,'AI 自動替補第 '+(index+1)+' 則：三輪修稿未通過，改用已核對候選「'+(next.titleZh||next.title)+'」；其餘成功稿件與全部檢查點保留'+(!fits(next)?'（同席候選不足，採其他優質故事）':''));
+ await saveJob(store,job);return job;
+}
 export async function retryWebGeneration(store:DocumentStore,id:string){
  const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status!=='needs_attention'||job.editions.length||job.activeStep||!Object.keys(job.checkpoints).length||!(job.error==='GENERATION_FAILED'||job.error==='MODEL_SCHEMA_INVALID'||job.error?.startsWith('NEEDS_REVIEW:')))throw Error('GENERATION_RETRY_NOT_READY');
@@ -192,7 +226,11 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
     await checkpoint(key,{status:'success',inputHash:hash(candidate),outputHash:hash(fact),output:fact});
    }
    if(fact.sensitivity==='high'){await replaceUnavailable('NEWS_SENSITIVE_STORY');return job;}
-   job.facts.push(fact);event(job,'已核對來源 '+job.facts.length+' / 4 · '+candidate.title);await saveJob(store,job);
+   job.facts.push(fact);
+   // Replacing an earlier story must not change the order (and cache inputs)
+   // of the other three stories when its new fact bundle is added later.
+   job.facts.sort((a,b)=>job.intakeCandidates!.findIndex(c=>'news-'+c.id.slice(0,24)===a.story_id)-job.intakeCandidates!.findIndex(c=>'news-'+c.id.slice(0,24)===b.story_id));
+   event(job,'已核對來源 '+job.facts.length+' / 4 · '+candidate.title);await saveJob(store,job);
   }else if(!job.editions.length){
    if(job.input.kind!=='regenerate'){
     const result=await produceEditions({facts:job.facts,issueDate:job.issueDate,revision:job.revision,provider,

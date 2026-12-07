@@ -1,5 +1,5 @@
 import {getNewsSettings,newsPlanKey,emptyNewsPlan,scheduleTimes,type NewsPlan} from './news-config';
-import {jobKey,releaseKey} from './web-jobs';
+import {jobKey,releaseKey,retryAutomaticNewsStory} from './web-jobs';
 import {retryTransientWebJob,transientModelError} from './usage-recovery';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import type {WebJob} from './web-types';
@@ -12,7 +12,7 @@ export async function inspectPublication(store:DocumentStore,date:string,service
  if(!settings.autoEnabled)return finish('disabled');
  if(release)return finish('published');
  if(now<prepare)return finish('not_due');
- const job=plan?.jobId?await store.get<WebJob>(jobKey(plan.jobId)):null;
+ let job=plan?.jobId?await store.get<WebJob>(jobKey(plan.jobId)):null;
  let status='none';if(plan?.runId){try{status=await services.runStatus(plan.runId);}catch{return finish(now>=deadline?'missed_deadline':'blocked','WORKFLOW_STATUS_UNAVAILABLE');}}
  if(['running','pending'].includes(status)){
   const stalled=job&&['running','pending'].includes(job.status)&&Date.parse(job.updatedAt)<now-20*60000;
@@ -26,6 +26,8 @@ export async function inspectPublication(store:DocumentStore,date:string,service
  if(job?.status==='needs_attention'){
   if(transientModelError(job.error)){
    const recovered=await retryTransientWebJob(store,job.id);if(recovered.status==='needs_attention')return finish('blocked',recovered.error??'REVIEW_REQUIRED');
+  }else if(job.error?.startsWith('NEEDS_REVIEW:')){
+   job=await retryAutomaticNewsStory(store,job.id);if(job.status==='needs_attention')return finish('blocked',job.error??'REVIEW_REQUIRED');
   }else if(!(job.error?.startsWith('PDF_')||job.error==='MODEL_SCHEMA_INVALID'&&!job.activeStep||job.error==='GENERATION_PROMPTS_CHANGED'))return finish('blocked',job.error??'REVIEW_REQUIRED');
  }
  if(job?.activeStep&&!transientModelError(job.error))return finish('blocked','USAGE_RECONCILIATION_REQUIRED');

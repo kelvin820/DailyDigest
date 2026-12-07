@@ -2,7 +2,7 @@ import {FatalError} from 'workflow';
 import {invalidateWebReleases} from '../lib/editorial/web-public';
 import {revalidatePath} from 'next/cache';
 import {documentStore} from '../lib/editorial/web-store';
-import {advanceWebJob,retryWebPdfs,retryWebGeneration,retryPromptSnapshot,jobKey,canPublishWebJob,jobFingerprint} from '../lib/editorial/web-jobs';
+import {advanceWebJob,retryWebPdfs,retryWebGeneration,retryPromptSnapshot,retryAutomaticNewsStory,jobKey,canPublishWebJob,jobFingerprint} from '../lib/editorial/web-jobs';
 import {scheduledPlan,prepareScheduledJob,recordNewsFailure,publishScheduledJob} from '../lib/editorial/news-schedule';
 import type {WebJob,WebPdf} from '../lib/editorial/web-types';
 import {editionKeys} from '../config/editions';
@@ -34,11 +34,13 @@ export async function advanceEditionStep(id:string){
  const store=documentStore();let job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status==='needs_attention'&&transientModelError(job.error))job=await retryTransientWebJob(store,id);
  if(job.status==='needs_attention'&&job.error==='GENERATION_PROMPTS_CHANGED')job=await retryPromptSnapshot(store,id);
+ if(job.status==='needs_attention'&&job.error?.startsWith('NEEDS_REVIEW:'))job=await retryAutomaticNewsStory(store,id);
  if(job.status==='needs_attention'&&!job.editions.length&&job.error==='MODEL_SCHEMA_INVALID'&&!job.activeStep)job=await retryWebGeneration(store,id);
  // PDF errors are safe to retry; an in-flight model request is never repeated.
  if(job.status==='needs_attention'&&job.editions.length===3&&!job.activeStep&&job.error?.startsWith('PDF_'))job=await retryWebPdfs(store,id);
  if(job.status!=='needs_attention')job=await advanceWebJob(store,id,{maxModelSteps:3,render:(j,e)=>dispatchWebPdfs(j,e)});
  if(job.status==='needs_attention'&&transientModelError(job.error))job=await retryTransientWebJob(store,id);
+ if(job.status==='needs_attention'&&job.error?.startsWith('NEEDS_REVIEW:'))job=await retryAutomaticNewsStory(store,id);
  return {status:job.status,error:job.error,waitUntil:job.waitUntil};
 }
 advanceEditionStep.maxRetries=0;

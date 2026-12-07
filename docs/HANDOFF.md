@@ -1,5 +1,19 @@
 # Daily Digest 接手入口
 
+2026-12-07 AI 自動出刊施工：修正四篇 AI 選題被誤認為手選的判斷，加入三輪修稿失敗後的單故事自動替補，保留其餘成功稿件與全部付費檢查點；同時接入背景 step 與出刊巡檢。205 項測試、型別、修改範圍 lint 及完整 Webpack 建置通過；工作樹 junction 導致預設 Turbopack root 解析失敗，雲端建置仍待驗收。規則與限制見 [AI 卡稿替補](AUTOMATIC_PUBLICATION_RECOVERY.md)。此批尚未部署，不能宣稱連續準時出刊已完成。
+
+2026-12-07 接手盤點：GitHub `main`、`codex/story-selection-integration` 與本機 HEAD 均為 `d69dbb808830ff478a3aefd49c932d2287a890d8`。正式域名經 Vercel CLI/API 唯讀查核，指向 READY 的 `daily-digest-nwo5fz936-ckm13.vercel.app`（`dpl_238DgihBL5HfFyc4XZsdJHghegFq`，來源 `main@d69dbb8`）。連接器回 403/404，改用現有 CLI 授權成功核對；沒有重新部署。主目錄仍在 compact-reading-preview，reader-accounts 工作樹保留，未切換或合併其他分支。
+
+本輪只修復編輯室「已有成功稿件仍顯示零篇」：整批 editions 尚未組裝時，從既有 accepted checkpoint 計算已複核篇數，驗證雜湊與稿件／複核結構，依故事與程度去重；完整期刊直接使用 editions。只讀 API 回傳數量，不回傳 checkpoints，不觸發模型、PDF 或工作續跑。此修正尚未提交／部署，不能當作正式站已生效。
+
+本輪驗證：`article-progress-regression.log` 的 30/30 通過，涵蓋新進度計數、learning-tools、NVIDIA 及 news-editorial；型別檢查、修改範圍 ESLint 與 `git diff --check` 通過（紀錄在 `.runtime/article-progress-{regression,types,lint}.log`）。未為此重跑全部已驗證測試或付費生成。
+
+原有未提交的 schema 傳送調整與單字／測驗同步修復均保留，未混入正式發布。審查認為同步修復有助避免舊單字題錯配，schema 調整也保留原 token 預留與本機結構驗證；兩者不是 Codex 對話額度的解法。找到既有 `token-saving-tests.log` 的 197/197 結果，但其 types log 有兩處測試回呼型別錯誤，本輪已修正。舊 glossary checkpoint 回放與新真實新聞流程尚待獨立驗收，不能因合成測試成功而宣稱備援、準時出刊皆已穩定。
+
+下一輪先唯讀取得最新 shortlist 與實際四選，留下重大新聞入選／落選的證據與卡點，再決定只修改來源、抓取、分群、評分或選擇中的哪一環。本輪未重新選題、未呼叫新聞生成模型，也未改寫 12/07 已刊內容。外部失敗通知、連續七天中午前出刊、NVIDIA/Gemini 真實續作與瀏覽器驗收仍未完成。
+
+2026-12-07 商用穩定性：新增模型逾時的有限次續作，保留未知用量與成功稿件；Gemini3.6已通過實際三程度寫稿及複核，作中斷步驟備援。今日漏刊的不同原因、實測與仍待驗收項目見 [商用出刊檢核](COMMERCIAL_READINESS.md)。不能因單次修復成功宣稱每天準時已驗收。
+
 2026-12-06 選題正式整合：已經使用者批准切換新版新聞來源、跨媒體關注度與 Ultra 選題模型，保留 main 的閱讀、分享及獨立每週單字功能。入口見 [選題交接](NEWS_SELECTION.md)。當日斷刊另查明五份測驗未跟上最終單字表，修復與恢復紀錄見 [12/06 發布事故](INCIDENT_2026-12-06_QUIZ_PUBLICATION.md)；不可繞過測驗檢查或重做整份稿件。
 
 2026-12-06 第三批：分享連結／方形分享圖、今日完成卡與每週生詞 PDF，見 [分享與列印說明](SHARING_PRINT.md)。這批不使用模型、不重製已刊報紙；詞表有專用週日 Cron，只啟動詞表 workflow，13:00 整理當週已刊內容。
