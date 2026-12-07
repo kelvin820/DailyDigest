@@ -10,7 +10,14 @@ production release. Public registration and payments remain deferred. Follow
 [the acceptance plan](READER_ACCOUNT_ACCEPTANCE.md); record actual release and
 manual test results separately from this authorization.
 
-Implemented on `codex/reader-accounts`; not enabled in the public deployment yet.
+Restricted Production test is now READY at
+`https://daily-digest-wine-two.vercel.app/login`, release source `cf41463`.
+Only the owner-supplied private test email is allowed. See the
+[release record](PUBLIC_SITE_RELEASE.md) for deployment IDs and checks.
+Real sign-in and two-device acceptance on this hostname remain pending for the
+owner; public registration and payments are not enabled. The remaining rollout
+records below are historical and do not override this current release status.
+
 Production Supabase tables/RLS/RPC were installed on 2026-12-06 in
 `supabase-dayday-dailidigest` (`oaeihtxvtljnpzuxqtvc`). The dashboard verified
 both reader tables, two own-user SELECT policies, RLS enabled, authenticated

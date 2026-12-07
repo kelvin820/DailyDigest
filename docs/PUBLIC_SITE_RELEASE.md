@@ -8,6 +8,37 @@ test email; public registration, paid checkout and a public contact email remain
 deferred. Production deployment and acceptance results must be recorded below;
 authorization itself is not evidence of a successful release.
 
+## Production release for private acceptance
+
+The authorized revision `cf41463b28f238e481c98af4653b02bce6be9a25` is now on
+GitHub `main` and `codex/reader-accounts`. It includes the latest released
+`d69dbb8` publication-watchdog and recovery fixes plus the refined About copy.
+The public hostname `https://daily-digest-wine-two.vercel.app` was verified on
+READY Production deployment `dpl_8AiWmAm3p7dTJYuH5a8SyrimxpwS`
+(`daily-digest-fil4p5vff-ckm13.vercel.app`). The initial tested Production build
+`dpl_AmySLCLnA45gUM6BXDYnNBHygMGC` was promoted before the matching Git-main
+build completed and took over the aliases. The previous live deployment was
+`dpl_238DgihBL5HfFyc4XZsdJHghegFq`, from `d69dbb8`.
+
+Production has `READER_ACCOUNTS_ENABLED=true`, a server-only
+`READER_AUTH_TEST_EMAIL` set to the address supplied by the owner, and the
+canonical public `APP_URL`. The address is not included in repository docs.
+Public registration and paid checkout remain unavailable. Existing model,
+editorial and database configuration was retained; no migration, real email
+send, reader-data write, article generation or publication was performed by
+the release verification.
+
+Validation: 206 unit tests, production build/type checking, changed-file lint,
+the full isolated account/browser/API flow and restricted-email browser flow
+passed. Anonymous public requests returned 200 for the home, About, account,
+login, privacy and terms pages; sync returned 401 and review redirected with
+307. The real browser loaded the restricted login form directly on the public
+hostname without Vercel authentication and recorded no browser console errors.
+The three 2026-12-07 article-edition payloads and junior color PDF had unchanged
+SHA-256 hashes. A 15-minute error-log query on the final deployment returned
+zero records. These are release checks, not real email/two-device acceptance.
+Reports are under `.runtime/production-reader-*` and `output/accounts-qa/`.
+
 ## Current manual acceptance
 
 On 2026-12-07 the owner reported signing in with their private email earlier
@@ -21,6 +52,9 @@ Public registration and payments remain deferred.
 Owner-reported sign-in is not yet evidence of two-device or review-progress sync.
 
 ## Preview rollout
+
+The following is historical Preview rollout context; use the Production URL
+above for the current owner acceptance test.
 
 Latest visual/copy revision: `1182fbc` removes the repeated page byline and
 matches newspaper typography; `80ad3ca` rewrites About around the student's
@@ -73,8 +107,8 @@ no email form; the internal account Preview was not promoted there.
   The newspaper masthead remains unchanged. About's source/creation paragraph
   was refined at the owner's request to describe virtual editors driven by a
   dedicated AI model, while retaining the review limits, conceptual-illustration
-  disclosure and original-source links. This copy revision is local and has not
-  yet been deployed to the Preview above.
+  disclosure and original-source links. This copy revision is included in the
+  Production release above; the older Preview retains its earlier text.
 - About is centered on the product purpose: daily English reading for students,
   connection to current events, three levels for the same topics, and vocabulary,
   comprehension, listening, print and reading-history tools that support practice.
