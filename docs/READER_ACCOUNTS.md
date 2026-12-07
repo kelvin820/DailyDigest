@@ -1,6 +1,15 @@
 # Reader accounts and seven-day access
 
 ## Status
+Latest authorization, 2026-12-07: the owner requested deploying the reader-site
+revision to Production and using the public hostname for private-email and
+two-device acceptance, because Preview requires Vercel login. This supersedes
+the earlier Preview-only operating restriction below. Set the same private
+`READER_AUTH_TEST_EMAIL` restriction before enabling accounts on the authorized
+production release. Public registration and payments remain deferred. Follow
+[the acceptance plan](READER_ACCOUNT_ACCEPTANCE.md); record actual release and
+manual test results separately from this authorization.
+
 Implemented on `codex/reader-accounts`; not enabled in the public deployment yet.
 Production Supabase tables/RLS/RPC were installed on 2026-12-06 in
 `supabase-dayday-dailidigest` (`oaeihtxvtljnpzuxqtvc`). The dashboard verified

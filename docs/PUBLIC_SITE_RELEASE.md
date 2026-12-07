@@ -1,9 +1,24 @@
 # Public reader experience — 2026-12-07
 
 Implemented on `codex/reader-accounts`, together with the internal account test.
-Do not promote this branch merely because the reader-facing layout is ready.
-Public accounts and paid checkout remain off; the owner postponed public launch
-and chose not to publish any contact email yet.
+On 2026-12-07 the owner explicitly authorized deploying this reader-site revision
+to Production for real-email and two-device testing, after Vercel protection
+blocked easy Preview access. Keep accounts restricted to the existing private
+test email; public registration, paid checkout and a public contact email remain
+deferred. Production deployment and acceptance results must be recorded below;
+authorization itself is not evidence of a successful release.
+
+## Current manual acceptance
+
+On 2026-12-07 the owner reported signing in with their private email earlier
+that day and requested a real two-device acceptance plan. The exact hostname
+used for that sign-in has not been confirmed. The latest Preview account page
+was opened successfully in Chrome and the in-app browser, both as a guest;
+no email was sent and no account records were changed by this check.
+Use [the manual acceptance plan](READER_ACCOUNT_ACCEPTANCE.md) to verify both
+devices on the same Production hostname after the authorized release is READY.
+Public registration and payments remain deferred.
+Owner-reported sign-in is not yet evidence of two-device or review-progress sync.
 
 ## Preview rollout
 
@@ -56,7 +71,10 @@ no email form; the internal account Preview was not promoted there.
   login/account and the empty-issue heading use the existing elementary Playfair
   masthead face, capitalization and proportions through `.site-wordmark`.
   The newspaper masthead remains unchanged. About's source/creation paragraph
-  uses the owner's supplied wording verbatim.
+  was refined at the owner's request to describe virtual editors driven by a
+  dedicated AI model, while retaining the review limits, conceptual-illustration
+  disclosure and original-source links. This copy revision is local and has not
+  yet been deployed to the Preview above.
 - About is centered on the product purpose: daily English reading for students,
   connection to current events, three levels for the same topics, and vocabulary,
   comprehension, listening, print and reading-history tools that support practice.
