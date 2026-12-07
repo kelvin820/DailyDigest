@@ -7,6 +7,16 @@ and chose not to publish any contact email yet.
 
 ## Preview rollout
 
+Latest visual/copy revision: `1182fbc` removes the repeated page byline and
+matches newspaper typography; `80ad3ca` rewrites About around the student's
+daily reading habit and connection to current events. The combined Preview is
+READY at `https://daily-digest-r9jmvu6j2-ckm13.vercel.app`, with its two exact
+callback entries installed in Supabase. Build/type checking, changed-file lint
+and the isolated desktop/mobile site checks passed; the deployed About page was
+also inspected in the browser. No new real emails were sent for these revisions.
+Public deployment was not promoted, account activation remains internal-only,
+and the previously observed real-email rate-limit/acceptance limitation remains.
+
 Source commit `83e8640` is READY at
 `https://daily-digest-251gdzgiw-ckm13.vercel.app`
 (`dpl_21edbQrVzigPXL29agXqUibXBcoW`). Only this deployment enables accounts,
