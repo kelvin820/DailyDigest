@@ -5,6 +5,38 @@ Do not promote this branch merely because the reader-facing layout is ready.
 Public accounts and paid checkout remain off; the owner postponed public launch
 and chose not to publish any contact email yet.
 
+## Preview rollout
+
+Source commit `83e8640` is READY at
+`https://daily-digest-251gdzgiw-ckm13.vercel.app`
+(`dpl_21edbQrVzigPXL29agXqUibXBcoW`). Only this deployment enables accounts,
+restricted to the owner's internal test address. Its exact `/auth/callback`
+and `/auth/callback?next=**` entries were added in Supabase; older/public entries
+remain intact. Browser checks confirmed the reader navigation, collapsed
+management entry, locked editor screen, disclaimer, account page and login brand.
+Real email-link completion still requires the owner. Do not announce real
+sign-in acceptance or cross-device acceptance based on the mock test.
+One resend attempt from the new Preview returned Auth HTTP 429 and the UI
+displayed the send-rate-limit message. It did not produce a newly accepted email
+request. No automatic retry loop or rate-limit relaxation was performed. The
+original accepted email belongs to the earlier `qxxv8ppcg` Preview. Actual sign-in
+on the new Preview remains pending after the sending limit clears.
+
+Preview uses the connected Supabase for reading/auth but does not provision
+production-only model/editor secrets. The production editorial password and
+generation configuration are not copied into Preview. Editor authentication was
+verified locally with synthetic credentials; this is not a production publication test.
+
+The final inspection found that the public domain had moved independently from
+`dpl_125GWCihKu7nAaabQq7KYNR38Nc8` to
+`dpl_HCznS5aiEXgsr3KW35nWam7y98o3`
+(`daily-digest-7pwy694e6-ckm13.vercel.app`). This work issued only a Preview
+deployment, not a Production deploy or promotion. Do not report the public
+deployment as unchanged, infer who performed that separate release, or roll it
+back. Its contents were not part of this branch's acceptance checks.
+The public `/login` request still returned a `NEXT_REDIRECT` to `/` (307), with
+no email form; the internal account Preview was not promoted there.
+
 ## Product and entry points
 
 - Product name: **Daily Digest by DayDay**. Login/account show Daily Digest as
