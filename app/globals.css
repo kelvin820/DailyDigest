@@ -105,3 +105,5 @@
 
 /* Match the elementary newspaper masthead; publisher attribution stays in the footer. */
 .site-wordmark{display:inline-block;font-family:'DD Elementary Masthead',Georgia,serif;font-weight:600;letter-spacing:-.03em;line-height:1;text-transform:uppercase;white-space:nowrap;zoom:.92;transform:scaleY(1.08695652);transform-origin:center}
+
+.account-room .google-login-form{margin:28px 0 20px;gap:8px}.account-room .google-login-button{width:100%;min-height:48px;font-weight:600;background:#fffdf8;border-color:#787368}.google-login-form p{margin:0;font-size:13px;color:#605b51}.email-login{border-top:1px solid #20201e33;margin:20px 0;padding-top:18px}.email-login summary{font-size:14px}.email-login>p{margin-top:16px}

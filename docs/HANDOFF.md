@@ -1,5 +1,6 @@
 # Daily Digest 接手入口
 
+2026-12-07 站主權限已上正式站（`4584b0d`）：公開頁尾移除管理連結，入口改放在指定站主登入後的「我的帳號」。管理頁與 API 都要求 Supabase 驗證的已確認站主 email，再加既有管理密碼；cookie 綁定站主 UUID，單獨知道密碼或持有舊 cookie 不能進入。Cron／內部 PDF／既有短效機器授權保留。209 項單元、站主／缺少設定／讀者同步／公開頁與目前出刊 workflow 驗證通過；另有舊編輯 PDF 續作上傳次數斷言失敗，未宣稱全數回歸通過。詳見 [站主權限](EDITOR_OWNER_ACCESS.md) 及 [部署交接](PUBLIC_SITE_RELEASE.md)。
 2026-12-07 正式上線：`a2dc373` 的完整 AI 主流程已通過 Production Turbopack build 並 promote，正式域名為 https://daily-digest-wine-two.vercel.app ，部署 `daily-digest-m5jmfqh08-ckm13.vercel.app`。已核對明日自動 06:30／09:00／12:00 時程及三個 Cron，保留舊刊與帳號／owner 保護；Codex 11:10 預警與 12:10 核對已建立。證據及尚未完成的真實七天驗收見 [AI 出刊流程](AI_AUTOPUBLISH.md)。下方「尚未部署」為本日較早施工歷史，以本段為準。
 
 2026-12-07 AI 全流程改善：已整合正式 `4584b0d` 的會員與 owner 保護。加入 06:30 提早研究、09:00 沿用有效候選、頭條先決、兩個獨立故事併行與提前配圖、局部段落／題目修復、用途耗時記錄及公開出刊狀態。222 項全套測試與 62 項最後針對性回歸通過；真實 Next／Workflow／Chrome PDF 的 AI 無手選隔離流程已成功恢復並發布。部署與每日驗收以 [AI 出刊流程](AI_AUTOPUBLISH.md) 及本輪最後紀錄為準；不可把合成時鐘驗收當作真實準時。

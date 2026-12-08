@@ -3,8 +3,22 @@ import {headers,cookies} from 'next/headers';
 import {redirect} from 'next/navigation';
 import {z} from 'zod';
 import {supabase} from '../../lib/auth/server';
-import {accountsEnabled,safeNext,authEmailAllowed,authSiteOrigin} from '../../lib/auth/config';
+import {accountsEnabled,safeNext,authEmailAllowed,authSiteOrigin,googleLoginEnabled,authConfiguration,googleAuthorizationUrl} from '../../lib/auth/config';
 import {editorOrigin} from '../../lib/editorial/web-auth';
+export async function loginWithGoogle(form:FormData){
+ const h=await headers(),origin=h.get('origin');if(!origin)throw Error('FORBIDDEN');
+ editorOrigin(new Request(process.env.APP_URL||'https://'+h.get('host'),{headers:h}));
+ if(!accountsEnabled()||!googleLoginEnabled())redirect('/login?message='+encodeURIComponent('Google 登入尚未開放。'));
+ const next=safeNext(form.get('next')),site=authSiteOrigin(origin);
+ if(origin!==site)redirect(new URL('/login?next='+encodeURIComponent(next),site).href);
+ const callback=new URL('/auth/callback',site);callback.searchParams.set('next',next);callback.searchParams.set('method','google');
+ const db=await supabase(),{data,error}=await db.auth.signInWithOAuth({provider:'google',options:{redirectTo:callback.href,scopes:'openid email profile',queryParams:{prompt:'select_account'}}});
+ let destination:string|undefined;
+ if(!error&&data.url)try{destination=googleAuthorizationUrl(data.url,authConfiguration().url);}catch{}
+ if(!destination){console.error('reader_auth_google_failed',{code:error?.code||'AUTH_REDIRECT_INVALID',status:error?.status});redirect('/login?message='+encodeURIComponent('Google 登入暫時無法使用，請稍後再試。'));}
+ (await cookies()).delete('dayday_editor');
+ redirect(destination);
+}
 export async function login(form:FormData){
  const h=await headers(),origin=h.get('origin');if(!origin)throw Error('FORBIDDEN');
  editorOrigin(new Request(process.env.APP_URL||'https://'+h.get('host'),{headers:h}));
