@@ -40,6 +40,21 @@ async function ready(){const store=new Memory(),job=await importReviewPacket(sto
  job.pdfs=job.editions.flatMap(e=>(['color','ink'] as const).map(mode=>({edition:e.edition,mode,path:`web-editorial/${job.id}/${e.edition}-${mode}.pdf`,sha256:'a'.repeat(64),pages:2})));
  await saveJob(store,job);return {store,job};}
 
+test('an invalid or missing quiz cannot block the paper, and only valid quizzes reach readers',async()=>{
+ const {store,job}=await ready(),before=jobFingerprint(job),slots=Object.keys(job.quizzes!);
+ job.quizzes![slots[0]].review.status='needs_review';
+ delete job.quizzes![slots[1]];
+ await saveJob(store,job);
+ assert.equal(quizzesReady(job),false);assert.equal(canPublishWebJob(job),true);
+ await queuePublication(store,job.id,before,learningFingerprint(job));
+ const release=await publishWebJob(store,job.id,before,true);
+ assert.equal(Object.keys(release.quizzes!).length,10);
+ assert.equal(release.quizzes![slots[0]],undefined);assert.equal(release.quizzes![slots[1]],undefined);
+ assert.equal(jobFingerprint((await store.get<WebJob>(jobKey(job.id)))!),before);
+ assert.equal((await store.get<WebJob>(jobKey(job.id)))!.quizzes![slots[0]].review.status,'needs_review');
+ job.reviews[0].factual_status='needs_revision';assert.equal(canPublishWebJob(job),false);
+});
+
 test('quiz evidence must be in the body, with exactly one selected-vocabulary question and four distinct options',()=>{
  assert.equal(quizErrors(questions,article).length,0);assert.ok(validQuiz(makeQuiz(questions,article),article));
  const invented=structuredClone(questions);invented[0].evidenceQuote='An invented event in a different city.';assert.match(quizErrors(invented,article).join(' '),/原句/);
@@ -66,7 +81,7 @@ test('question edits preserve all paid content/PDFs, require fresh approval, and
  const {store,job}=await ready(),fp=jobFingerprint(job),before=structuredClone(job),slot=quizSlot('elementary',article.storyId),q=job.quizzes![slot].questions[0];
  assert.equal(canPublishWebJob(job),true);const plan=await publicationPlan(store,job.id,fp);
  let edited=await editQuiz(store,job.id,{expected:learningFingerprint(job)!,edition:'elementary',storyId:article.storyId,index:0,question:{...q,explanation:q.explanation+' Checked.'}});
- assert.equal(jobFingerprint(edited),fp);assert.deepEqual(edited.pdfs,before.pdfs);assert.deepEqual(edited.editions,before.editions);assert.deepEqual(edited.usage,before.usage);assert.equal(canPublishWebJob(edited),false);
+ assert.equal(jobFingerprint(edited),fp);assert.deepEqual(edited.pdfs,before.pdfs);assert.deepEqual(edited.editions,before.editions);assert.deepEqual(edited.usage,before.usage);assert.equal(canPublishWebJob(edited),true);
  assert.equal((await publicationPlan(store,job.id,jobFingerprint(edited))).folder,plan.folder);
  await assert.rejects(editQuiz(store,job.id,{expected:learningFingerprint(job)!,edition:'elementary',storyId:article.storyId,approve:true}),/QUIZ_REVIEW_CHANGED/);
  edited=await editQuiz(store,job.id,{expected:learningFingerprint(edited)!,edition:'elementary',storyId:article.storyId,approve:true});assert.equal(quizzesReady(edited),true);
@@ -82,7 +97,7 @@ test('single-question regeneration reuses the worker budget/checkpoints and neve
  const provider:TextModelProvider={async generateStructured(r){calls++;assert.equal(r.task,'revise');assert.equal((r.data as {quizRepair:boolean}).quizRepair,true);return {data:r.schema.parse({...job.quizzes![slot].questions[0],question:'Which topic does this source discuss?'}),usage:{input_tokens:40,output_tokens:40}};}};
  const completed=await advanceWebJob(store,job.id,{provider,render:async()=>{throw Error('Should not render');}});
  assert.equal(calls,1);assert.equal(completed.status,'needs_review');assert.equal(completed.quizRequest,undefined);assert.deepEqual(completed.editions,before.editions);assert.deepEqual(completed.pdfs,before.pdfs);
- assert.equal(completed.quizzes![slot].review.status,'needs_review');assert.equal(canPublishWebJob(completed),false);
+ assert.equal(completed.quizzes![slot].review.status,'needs_review');assert.equal(canPublishWebJob(completed),true);
  await advanceWebJob(store,job.id,{provider});assert.equal(calls,1);
 });
 test('automatic quiz repair resumes a paid question checkpoint, independently reviews final glossary and preserves all paper assets',async()=>{
@@ -102,12 +117,12 @@ test('automatic quiz repair resumes a paid question checkpoint, independently re
  await advanceWebJob(store,job.id,{provider,repairQuizzes:true});assert.equal(writes+reviews,2);
 });
 
-test('automatic quiz repair retains semantic rejection and stops after two attempts without weakening publication checks',async()=>{
+test('automatic quiz repair retains semantic rejection and stops after two attempts without blocking the verified paper',async()=>{
  const {store,job}=await ready(),slot=quizSlot('elementary',article.storyId);job.quizzes![slot].review.status='needs_review';await saveJob(store,job);let calls=0;
  const provider:TextModelProvider={async generateStructured(r){calls++;return {data:r.schema.parse(r.task==='review'?{status:'needs_revision',issues:['答案與文章不一致']}:{questions:fixtureQuestions(article)}),usage:{input_tokens:10,output_tokens:10}};}};
- let current=await advanceWebJob(store,job.id,{provider,repairQuizzes:true,maxModelSteps:3});assert.equal(current.quizzes![slot].review.status,'needs_review');assert.equal(canPublishWebJob(current),false);
+ let current=await advanceWebJob(store,job.id,{provider,repairQuizzes:true,maxModelSteps:3});assert.equal(current.quizzes![slot].review.status,'needs_review');assert.equal(canPublishWebJob(current),true);
  current=await advanceWebJob(store,job.id,{provider,repairQuizzes:true,maxModelSteps:3});assert.equal(current.quizRepairAttempts?.[slot],2);assert.equal(nextQuizRepair(current),undefined);
- await advanceWebJob(store,job.id,{provider,repairQuizzes:true});assert.equal(calls,4);assert.equal(canPublishWebJob(current),false);
+ await advanceWebJob(store,job.id,{provider,repairQuizzes:true});assert.equal(calls,4);assert.equal(canPublishWebJob(current),true);
 });
 
 test('automatic quiz repair cannot approve editor holds, source changes or locked learning content',async()=>{
@@ -116,7 +131,7 @@ test('automatic quiz repair cannot approve editor holds, source changes or locke
  job.quizzes![slot].sourceHash=sourceHash(article);job.quizLockedAt=new Date().toISOString();assert.equal(nextQuizRepair(job),undefined);
  delete job.quizLockedAt;job.quizzes![slot].review.by='editor';await saveJob(store,job);
  await advanceWebJob(store,job.id,{repairQuizzes:true,provider:{async generateStructured(){throw Error('No model call allowed');}}});
- assert.equal(canPublishWebJob((await store.get<WebJob>(jobKey(job.id)))!),false);
+ assert.equal(canPublishWebJob((await store.get<WebJob>(jobKey(job.id)))!),true);
 });
 
 test('a real worker request switches only the interrupted NVIDIA step to configured Gemini and retains paid paper assets',async t=>{

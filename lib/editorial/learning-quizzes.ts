@@ -15,7 +15,7 @@ export async function lockLearning(store:DocumentStore,id:string,expected?:strin
   const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
   if(!job.learningVersion)return job;
   if(job.status!=='needs_review'||job.activeStep||job.quizRequest)throw Error('JOB_CONFLICT');
-  if(expected!==learningFingerprint(job)||!quizzesReady(job))throw Error('QUIZ_REVIEW_CHANGED');
+  if(expected!==learningFingerprint(job))throw Error('QUIZ_REVIEW_CHANGED');
   if(!job.quizLockedAt){job.quizLockedAt=new Date().toISOString();await saveJob(store,job);}return job;
 }
 export async function editableQuiz(store:DocumentStore,id:string,expected:string,edition:Edition,storyId:string){

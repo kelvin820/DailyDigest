@@ -26,6 +26,7 @@ test('late but complete publication recovers the outage while preserving the mis
  const published:Status={date,status:'published',deadline,publishedAt:date+'T04:20:00Z',onTime:false,counts:{articles:12,images:12,questions:36,pdfs:6,twoPagePdfs:6}};
  const result=evaluatePublicationMonitor(published,at('12:25'));
  assert.equal(result.healthy,true);assert.equal(result.reason,'published_late_recovered');assert.equal(result.onTime,false);
- for(const key of ['articles','images','questions','pdfs','twoPagePdfs'] as const)assert.equal(evaluatePublicationMonitor({...published,counts:{...published.counts!,[key]:0}},at('12:25')).healthy,false,key);
+ for(const key of ['articles','images','pdfs','twoPagePdfs'] as const)assert.equal(evaluatePublicationMonitor({...published,counts:{...published.counts!,[key]:0}},at('12:25')).healthy,false,key);
+ assert.equal(evaluatePublicationMonitor({...published,counts:{...published.counts!,questions:0}},at('12:25')).healthy,true);
  assert.equal(evaluatePublicationMonitor({...published,onTime:true},at('12:25')).reason,'published_on_time');
 });

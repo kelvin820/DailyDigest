@@ -9,7 +9,7 @@ export function evaluatePublicationMonitor(state:Awaited<ReturnType<typeof publi
  if(!Number.isFinite(deadline))return result(false,'invalid_publication_deadline');
  if(state.status==='published'){
   const c=state.counts;
-  const complete=!!c&&c.articles===12&&c.images===12&&c.questions===36&&c.pdfs===6&&c.twoPagePdfs===6;
+  const complete=!!c&&c.articles===12&&c.images===12&&c.pdfs===6&&c.twoPagePdfs===6;
   return result(complete,complete?state.onTime?'published_on_time':'published_late_recovered':'publication_incomplete');
  }
  if(state.status==='disabled')return result(false,'automatic_publication_disabled');
