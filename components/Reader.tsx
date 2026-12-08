@@ -51,8 +51,8 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <ReadingStatus state={learning} today={today} complete={read.length===count} completionAt={completionAt} currentIssue={issue.issueDate===today} count={count} remaining={count-read.length} continueHref={continueHref}/>
     {today===issue.issueDate&&read.length===count&&!issue.reviewCopy&&!issue.isDemo&&<CompletionShare date={issue.issueDate} edition={issue.edition} count={count} streak={streak(learning.days,today).count}/>}
     {storyId&&<Link className="back" href={'/issues/'+issue.issueDate+'?edition='+issue.edition}>← 返回本期{cn}則</Link>}
-    <section className={storyId?'story-detail':'article-grid'}>{issue.articles.filter(a=>!storyId||a.storyId===storyId).map(a=><article className="article" id={'story-'+a.storyId} key={a.storyId}>
-      <ArticleSpeech article={a} speech={speech}/><ArticleContent article={a}/><VocabularySave article={a} cards={learning.cards} onSave={progress.saveWord}/>
+    <section className={storyId?'story-detail':'article-grid'}>{issue.articles.filter(a=>!storyId||a.storyId===storyId).map((a,index)=><article className="article" id={'story-'+a.storyId} key={a.storyId}>
+      <ArticleSpeech article={a} speech={speech}/><ArticleContent article={a} issueDate={!issue.reviewCopy&&!issue.isDemo?issue.issueDate:undefined} imagePriority={index===0}/><VocabularySave article={a} cards={learning.cards} onSave={progress.saveWord}/>
       {quizzes[a.storyId]&&<ReadingQuiz quiz={quizzes[a.storyId]} scope={scope} profile={profile} date={issue.issueDate} storyId={a.storyId} edition={issue.edition}/>}
       {!issue.reviewCopy&&!issue.isDemo&&<ArticleShare key={issue.edition+':'+a.storyId} article={a} date={issue.issueDate} edition={issue.edition}/>}
       <div className="article-actions"><Link href={'/issues/'+issue.issueDate+'/stories/'+a.storyId+'?edition='+issue.edition}>放大閱讀 <ArrowUpRight size={14}/></Link><button aria-pressed={read.includes(a.storyId)} onClick={()=>toggle(a.storyId)}>{read.includes(a.storyId)?<><Check size={15}/> 已讀完</>:'讀完了 ○'}</button></div>
