@@ -39,7 +39,7 @@
 @media(max-width:767px){.brand-home .brand-logo{width:112px}.newspaper .utility{gap:12px}.newspaper .utility nav{gap:12px;flex-wrap:wrap;justify-content:flex-end;font-size:11px}.newspaper .publisher-footer{padding:20px 0}.publisher-footer .brand-logo{width:140px}}
 
 /* Locally served raster assets share the article/PDF renderer with original icons. */
-.article .asset-visual img{width:100%;aspect-ratio:5/3;object-fit:cover;display:block}
+.article .asset-visual img{width:100%;height:auto;aspect-ratio:5/3;object-fit:cover;display:block}
 .media-figure [hidden]{display:none!important}
 .article .asset-visual{background:#efe9d9}
 .article .media-figure figcaption{line-height:1.55;opacity:.85}
