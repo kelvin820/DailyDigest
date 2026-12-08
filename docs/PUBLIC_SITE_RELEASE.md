@@ -1,5 +1,9 @@
 # Public reader experience — 2026-12-07
 
+## Reader image latency release — 2026-12-08
+
+Source `be11821` is live at https://dailydigest.win on READY `dpl_G5EGqqBzdXK3DQaETUjq2ymr6B66`. Public reader images now use the cached approved release for authorization, removing private asset/job lookups; lead-image priority, native lazy loading and responsive intrinsic sizing were added. Private preview/print paths and source image bytes are retained. 231 unit tests, scoped lint, production build, isolated HTTP/security checks and desktop/mobile browser checks passed. On the same four production images, MISS TTFB median was 2.52 s on the legacy path vs 1.16 s on the new one; HIT median was 0.053 s. This small sample is not a global or whole-page LCP guarantee. Existing PDF hash is unchanged; the final 15-minute error query returned zero records. See [image loading evidence](IMAGE_LOADING.md).
+
 ## Custom domain release — 2026-12-08
 
 The production URL is now https://dailydigest.win . Cloudflare retains registration/DNS; Vercel serves HTTPS. The typo `dialydigest.win` and `www.dailydigest.win` redirect to the correct root with 308 and preserve paths/queries. Production `APP_URL`, Supabase Site URL/callback allowlist and the existing Google client's website origin were updated; the provider secret and Google-to-Supabase callback are unchanged. The real browser completed Google login on the new host, restored existing recent-reading records and showed account sync plus owner management access with the password gate retained.

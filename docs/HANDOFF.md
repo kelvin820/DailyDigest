@@ -8,6 +8,8 @@
 
 # Daily Digest 接手入口
 
+2026-12-08 圖片首次載入修正已上正式站，來源 `be11821` 保留最新出刊更新。讀者用已刊 release 驗證取圖，省掉 asset/job 兩次私人查詢；首圖優先、其餘 lazy，印刷原圖不變。231 項測試、隔離 HTTP／權限、正式 build、桌機／手機與正式內容雜湊通過。同四張圖的 MISS TTFB 中位數約 2.52→1.16 秒，HIT 約 0.05 秒，屬本次小樣本。證據及限制見 [圖片速度](IMAGE_LOADING.md)。
+
 2026-12-08 正式網域已改為 https://dailydigest.win ，誤拼 `dialydigest.win` 與 www 均 308 導回正確根網域。Cloudflare DNS／HTTPS、新站 Google 真實登入、原閱讀紀錄讀回與 owner 管理密碼門檻均已驗證；227 項測試通過，來源 `e55a7fb` 已上 main。舊 Vercel 網址仍可用，雙裝置驗收統一改用新站。完整部署與設定見 [正式網域](CUSTOM_DOMAIN.md)。
 
 2026-12-08 使用者已完成 Google 真實登入，管理入口可見；瀏覽器確認「已同步到帳號」，Supabase UID 沿用原會員。下一步優先完成雙裝置／離線／登出與複習同步驗收，實際管理密碼解鎖另待本人測試。當前順序見 [待辦](TODO.md)；下方「首次授權待完成」為稍早階段。
