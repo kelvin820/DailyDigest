@@ -24,8 +24,7 @@ import {publicationEditions} from './event-date';
 import {imageFailureCode,retryableImageError} from './image-retry';
 import {recoverStructuredReply} from '../pipeline/recover-structured';
 import {questionSchema,quizSlot,quizWritingPrompt,quizReviewPrompt} from '../learning/quiz';
-import {makeQuiz} from '../learning/quiz-server';
-import {quizzesReady} from './learning-quizzes';
+import {makeQuiz,validQuiz} from '../learning/quiz-server';
 import {GoogleProvider,GOOGLE_TEXT_MODELS} from '../providers/google';
 import {taipeiDate} from '../content/metrics';
 import {repairModelQuiz} from './quiz-repair';
@@ -299,7 +298,7 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
 }
 
 export function canPublishWebJob(job:WebJob){
- if(!quizzesReady(job))return false;
+ // Learning exercises are optional: an unfinished quiz must never hold the paper.
  if(job.status!=='needs_review'||job.editions.length!==3||job.pdfs.length!==6||job.reviews.length!==12||job.activeStep)return false;
  if(job.input.kind==='news'&&job.editions.some(e=>e.articles.some(a=>a.image.kind!=='generated_illustration')))return false;
  if(job.editions.some(i=>!editionSchema.safeParse(i).success)||job.drafts.some(d=>d.errors.some(e=>!isLengthReminder(e))))return false;
@@ -318,7 +317,8 @@ export async function publishWebJob(store:DocumentStore,id:string,fingerprint:st
  const key=releaseKey(job.issueDate),old=await store.get<WebRelease>(key);
  if(old?.jobId===id)return old;
  if(old&&old.createdAt>=job.createdAt)throw Error('NEWER_ISSUE_ALREADY_RELEASED');
- const releasedAt=publication?.releasedAt??new Date().toISOString(),release:WebRelease={version:(old?.version??0)+1,jobId:id,fingerprint,issueDate:job.issueDate,createdAt:job.createdAt,releasedAt,approvalMethod:publication?.approvalMethod??'web_manual',editions:publicationEditions(job,releasedAt),pdfs:publication?.pdfs??job.pdfs,...(job.learningVersion?{learningVersion:job.learningVersion,quizzes:job.quizzes}:{})};
+ const quizzes=Object.fromEntries(job.editions.flatMap(e=>e.articles.flatMap(a=>{const slot=quizSlot(e.edition,a.storyId),quiz=job.quizzes?.[slot];return quiz&&validQuiz(quiz,a)?[[slot,quiz]]:[];})));
+ const releasedAt=publication?.releasedAt??new Date().toISOString(),release:WebRelease={version:(old?.version??0)+1,jobId:id,fingerprint,issueDate:job.issueDate,createdAt:job.createdAt,releasedAt,approvalMethod:publication?.approvalMethod??'web_manual',editions:publicationEditions(job,releasedAt),pdfs:publication?.pdfs??job.pdfs,...(job.learningVersion?{learningVersion:job.learningVersion,quizzes}:{})};
  if(!(old?await store.compare(key,old.version,release):await store.create(key,release)))throw Error('PUBLICATION_CONFLICT');
  return release;
 }

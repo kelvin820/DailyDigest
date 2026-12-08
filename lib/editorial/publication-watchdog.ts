@@ -1,9 +1,9 @@
 import {getNewsSettings,newsPlanKey,emptyNewsPlan,scheduleTimes,type NewsPlan} from './news-config';
-import {jobKey,releaseKey,retryAutomaticNewsStory} from './web-jobs';
+import {jobKey,releaseKey,retryAutomaticNewsStory,canPublishWebJob} from './web-jobs';
 import {retryTransientWebJob,transientModelError} from './usage-recovery';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import type {WebJob} from './web-types';
-export type PublicationHealth={version:number;date:string;checkedAt:string;status:'disabled'|'not_due'|'published'|'running'|'recovering'|'blocked'|'missed_deadline';reason?:string;attempts:number};
+export type PublicationHealth={version:number;date:string;checkedAt:string;status:'disabled'|'not_due'|'published'|'running'|'recovering'|'blocked'|'missed_deadline';reason?:string;attempts:number;optionalQuizRecovery?:boolean};
 export const publicationHealthKey=(date:string)=>WEB_PREFIX+'publication-health:'+date;
 export async function inspectPublication(store:DocumentStore,date:string,services:{now?:number;runStatus:(id:string)=>Promise<string>;start:(date:string)=>Promise<string>}){
  const now=services.now??Date.now(),settings=await getNewsSettings(store),[plan,release,prior]=await Promise.all([store.get<NewsPlan>(newsPlanKey(date)),store.get(releaseKey(date)),store.get<PublicationHealth>(publicationHealthKey(date))]);
@@ -22,7 +22,10 @@ export async function inspectPublication(store:DocumentStore,date:string,service
  if(!['none','failed','cancelled','canceled','completed'].includes(status))return finish('blocked','WORKFLOW_STATUS_UNKNOWN');
  if(job?.lease&&job.lease.expiresAt>now)return finish('running');
  if(now>Date.parse(date+'T23:59:59.999+08:00'))return finish('missed_deadline','RECOVERY_WINDOW_EXPIRED');
- if((prior?.attempts??0)>=2)return finish(now>=deadline?'missed_deadline':'blocked','WATCHDOG_RETRY_LIMIT');
+ // One migration recovery for an already finished paper stranded by the former
+ // mandatory-quiz gate. No generation or repair is needed, and it cannot loop.
+ const optionalQuizRecovery=plan?.error==='QUIZ_REVIEW_REQUIRED'&&!!job&&canPublishWebJob(job)&&!prior?.optionalQuizRecovery;
+ if((prior?.attempts??0)>=2&&!optionalQuizRecovery)return finish(now>=deadline?'missed_deadline':'blocked','WATCHDOG_RETRY_LIMIT');
  if(job?.status==='needs_attention'){
   if(transientModelError(job.error)){
    const recovered=await retryTransientWebJob(store,job.id);if(recovered.status==='needs_attention')return finish('blocked',recovered.error??'REVIEW_REQUIRED');
@@ -35,7 +38,8 @@ export async function inspectPublication(store:DocumentStore,date:string,service
  // cannot fan out generation. The job's own checkpoints and leases still apply.
  const attempts=(prior?.attempts??0)+1,health=await changeDocument<PublicationHealth>(store,publicationHealthKey(date),()=>({version:0,date,checkedAt:new Date(0).toISOString(),status:'not_due',attempts:0}),p=>{
   if(p.status==='recovering'&&Date.parse(p.checkedAt)>now-600000)throw Error('WATCHDOG_ALREADY_RECOVERING');
-  if(p.attempts>=2)throw Error('WATCHDOG_RETRY_LIMIT');p.status='recovering';p.attempts++;p.checkedAt=new Date(now).toISOString();delete p.reason;
+  if(optionalQuizRecovery){if(p.optionalQuizRecovery)throw Error('WATCHDOG_RETRY_LIMIT');p.optionalQuizRecovery=true;}
+  else if(p.attempts>=2)throw Error('WATCHDOG_RETRY_LIMIT');p.status='recovering';p.attempts++;p.checkedAt=new Date(now).toISOString();delete p.reason;
  });
  await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.workflowAttempt=(p.workflowAttempt??0)+1;p.updatedAt=new Date(now).toISOString();});
  try{await services.start(date);}catch{return finish('blocked','WORKFLOW_RECOVERY_START_FAILED',health.attempts);}
