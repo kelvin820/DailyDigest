@@ -1,5 +1,11 @@
 # Public reader experience — 2026-12-07
 
+## Custom domain release — 2026-12-08
+
+The production URL is now https://dailydigest.win . Cloudflare retains registration/DNS; Vercel serves HTTPS. The typo `dialydigest.win` and `www.dailydigest.win` redirect to the correct root with 308 and preserve paths/queries. Production `APP_URL`, Supabase Site URL/callback allowlist and the existing Google client's website origin were updated; the provider secret and Google-to-Supabase callback are unchanged. The real browser completed Google login on the new host, restored existing recent-reading records and showed account sync plus owner management access with the password gate retained.
+
+Source `e55a7fb` preserves the latest publication-monitor work and is on main. Final READY deployment: `dpl_EQLaMUVjAJAwXimDPENQJD2bdbRx` (`daily-digest-29e2hv8by-ckm13.vercel.app`). 227 unit tests, production build, seven public HTTP/protection checks, real-browser redirects/login and the existing PDF hash comparison passed; the final deployment's 15-minute error query returned zero records. The old Vercel hostname remains available. Public signup/payment and two-device acceptance remain deferred/pending respectively. See [custom-domain evidence](CUSTOM_DOMAIN.md).
+
 ## Google private-test release — 2026-12-08
 
 Google provider configuration and the single owner tester were verified in Supabase/Google dashboards after the owner completed credential entry. Production now has `GOOGLE_LOGIN_ENABLED=true`; the private reader allowlist and verified owner protections remain in place. Public signup and payment remain deferred. Release `4994f02` merges the latest production `dde1726`, preserving automatic publication changes. 224 unit tests and Vercel production build passed.

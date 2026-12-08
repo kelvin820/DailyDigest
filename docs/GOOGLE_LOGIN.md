@@ -1,5 +1,7 @@
 # Google 登入施工與設定
 
+2026-12-08 新正式網域 https://dailydigest.win 已部署並完成真實 Google 登入；原帳號最近瀏覽可讀回，顯示「已同步到帳號」及站主管理入口。Supabase Site URL／兩條新站 callback 與 Google Web origin 已更新，原 Supabase provider callback 和 Client Secret 不變；舊網址設定保留過渡。證據見 [正式網域](CUSTOM_DOMAIN.md)，以下較早網址記錄為歷史。
+
 ## 2026-12-08 外部設定驗證
 
 首次登入已驗收：使用者完成 Google 授權並回報成功，能看到自己帳號下的管理入口。瀏覽器讀回正式帳號頁，確認同一帳號、免費資格、owner 管理連結及「已同步到帳號」；Supabase UID 與登入前一致，沿用原會員。未代替使用者修改閱讀資料或輸入管理密碼。雙裝置同步、重開保留／單機登出、離線恢復及管理密碼解鎖仍待實際驗收；下方「停在首次授權」是先前檢查的歷史階段。
