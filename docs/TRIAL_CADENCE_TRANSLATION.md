@@ -21,9 +21,15 @@
 
 ## 驗證與限制
 
-- 237 項單元測試通過，涵蓋跨月期日、提前一天建稿、非期日無生成／無誤報、並行翻譯與快取、失敗節流。修改範圍 lint 與正式建置另記發布結果。
+- 237 項單元測試、修改範圍 ESLint、TypeScript 與完整 Webpack 正式建置通過，涵蓋跨月期日、提前一天建稿、非期日無生成／無誤報、並行翻譯與快取、失敗節流。
 - `scripts/qa-reader-images.mjs` 使用真正 Next HTTP 與隔離資料庫／模型，核對三程度預設關閉且零模型呼叫、同源與任意原文拒絕、翻譯生成一次後快取，以及休刊日狀態；原圖片位元組及未刊隔離檢查保留。沒有正式資料寫入。
 - 12/09 舊流程於台北 13:30:57 補發，12 篇／12 圖／36 題；只有 4 份 PDF，國中彩色／省墨兩份失敗。本次沒有重印舊刊或重做文章，PDF 缺漏仍列待辦。
 - 私人 Google 登入與 owner 管理保護保留；公開註冊／付款仍延後。雙裝置與離線同步仍待使用者驗收。
 
-正式發布與實際瀏覽器結果待本輪驗證後補記。
+## 正式發布證據
+
+- 應用提交 `dfed0ef7ce1416efb16f779a79f723837f47fbec` 已推送 main。先建立且驗證 `dpl_3SkLSFSvwW3qLWm81GkK3m22CUhk`，再 promote；Git main 的同一提交部署 `dpl_EFSPgSzSiaGKay9ZvoFsudxyUNNy` 已 READY 並服務 https://dailydigest.win （獨立 host `daily-digest-8pg32zx0f-ckm13.vercel.app`）。
+- 暫存 Production 使用一篇 12/09 小學版真實文章取得繁體中文；正式域名再次請求得到相同快取。只為該原文新增翻譯，未重做文章或圖。
+- 瀏覽器：原帳號仍顯示已同步；翻譯預設關閉、展開全文、收起與立即重開成功。390px 手機版無橫向溢出，順序為生詞→中文翻譯→測驗。切換國中版後翻譯關閉，最後還原小學版並已同步；臨時 viewport 已還原，無前端錯誤。
+- 公開 HTTP：12/10 回傳 `not_scheduled`／下一期 12/11；12/11 截止時間 `2026-12-11T04:00:00.000Z`；健康端點 200；關於頁為每三天一期。12/09 小學彩色 PDF SHA-256 前後相同：`1482c011efcf3fa3daa86c4973520daf09fba5a64b6c54df93904412f4cbff42`。
+- 證據位於本機 `.runtime/cadence-{translation-tests,translation-lint,translation-build,reader-http,production-proof,final-metadata}.*`；未把私密環境設定或帳號資料提交。
