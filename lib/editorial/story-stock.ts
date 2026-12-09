@@ -13,7 +13,7 @@ import {selectStoryMix} from './news-selection';
 import type {WebJob,WebFact} from './web-types';
 
 type Material={fact:WebFact;versions:Record<Edition,{article:ArticleView;review:ReturnType<typeof reviewSchema.parse>}>};
-export type StoryStock={version:number;id:string;candidate:NewsCandidate;jobId:string;storyId?:string;status:'preparing'|'ready'|'failed';createdAt:string;preparedAt?:string;claimedFor?:string;material?:Material;materialHash?:string;error?:string};
+export type StoryStock={version:number;id:string;candidate:NewsCandidate;rejectedCandidateIds?:string[];jobId:string;storyId?:string;status:'preparing'|'ready'|'failed';createdAt:string;preparedAt?:string;claimedFor?:string;material?:Material;materialHash?:string;error?:string};
 type StockControl={version:number;lastStartedAt?:number;activeId?:string;roundDate?:string;roundId?:string;roundAttemptDate?:string};
 const prefix=WEB_PREFIX+'story-stock:',controlKey=WEB_PREFIX+'story-stock-control';
 const key=(id:string)=>prefix+id;
@@ -60,9 +60,10 @@ export async function prepareStockStory(store:DocumentStore,date:string,now=Date
  if(control?.activeId){
   const active=await store.get<StoryStock>(key(control.activeId));
   if(active?.status==='preparing'){
-   const job=await store.get<WebJob>(jobKey(active.jobId),['status','error']);
-   if(job?.status!=='needs_attention')return {skip:'story_in_progress'};
-   await changeDocument<StoryStock>(store,key(active.id),()=>active,r=>{r.status='failed';r.error=job.error??'STOCK_GENERATION_FAILED';});
+   const job=await store.get<WebJob>(jobKey(active.jobId),['status','error','updatedAt','lease']);
+   if(job?.status==='needs_review'){await finishStockStory(store,active.id);return {skip:'completed_story_recovered'};}
+   if(job&&job.status!=='needs_attention'&&(Date.parse(job.updatedAt)>now-3*3600000||job.lease&&job.lease.expiresAt>now))return {skip:'story_in_progress'};
+   await changeDocument<StoryStock>(store,key(active.id),()=>active,r=>{r.status='failed';r.error=job?.error??'STOCK_PROGRESS_STALE';});
   }
  }
  if(control?.lastStartedAt&&now-control.lastStartedAt<3*3600000)return {skip:'spacing'};
@@ -77,7 +78,7 @@ export async function prepareStockStory(store:DocumentStore,date:string,now=Date
   round=await (services.refresh??refreshNewsRound)(store,date,randomUUID(),{preview:true,maxModelRequests:8});
  }
  await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{c.roundDate=date;c.roundId=round!.id;});
- const used=new Set(rows.map(r=>r.candidate.id));
+ const used=new Set(rows.flatMap(r=>[r.candidate.id,...r.rejectedCandidateIds??[]]));
  for(let offset=0;offset<7;offset++){
   const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-offset);
   const release=await store.get<{editions:{articles:{storyId:string}[]}[]}>(releaseKey(d.toISOString().slice(0,10)),['editions']);
@@ -99,6 +100,7 @@ export async function finishStockStory(store:DocumentStore,id:string,error?:stri
  let material:Material|undefined;
  if(!error)try{material=materialFromJob(job,job.facts[0]?.story_id);}catch{error='STOCK_NOT_READY';}
  await changeDocument<StoryStock>(store,key(id),()=>stock,r=>{
+  r.rejectedCandidateIds=job.rejectedNewsIds??[];
   if(material){const candidate=job.intakeCandidates?.find(c=>'news-'+c.id.slice(0,24)===material!.fact.story_id);if(candidate)r.candidate=candidate;r.status='ready';r.storyId=material.fact.story_id;r.material=material;r.materialHash=hash(material);r.preparedAt=new Date().toISOString();delete r.error;}
   else{r.status='failed';r.error=error??'STOCK_GENERATION_FAILED';}
  });

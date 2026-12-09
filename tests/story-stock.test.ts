@@ -71,4 +71,8 @@ test('a stock worker writes three levels in one request, waits before review, an
  await advanceWebJob(store,id,{provider,maxModelSteps:1});assert.equal(calls,1);
  delete current.waitUntil;await saveJob(store,current);current=await advanceWebJob(store,id,{provider,maxModelSteps:1});assert.equal(calls,2);assert.equal(current.storyPrepared,true);
  delete current.waitUntil;await saveJob(store,current);current=await advanceWebJob(store,id,{provider,maxModelSteps:1});assert.equal(current.status,'needs_review');assert.equal(calls,2);assert.equal(current.pdfs.length,0);
+ store.rows.set(WEB_PREFIX+'story-stock:'+id,{...item,id,status:'preparing',material:undefined,materialHash:undefined});
+ store.rows.set(WEB_PREFIX+'story-stock-control',{version:1,activeId:id,lastStartedAt:Date.now()-4*3600000});
+ assert.deepEqual(await prepareStockStory(store,date()),{skip:'completed_story_recovered'});
+ assert.equal((await store.get<StoryStock>(WEB_PREFIX+'story-stock:'+id))!.status,'ready');assert.equal(calls,2);
 });
