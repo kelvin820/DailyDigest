@@ -65,7 +65,7 @@ test('a stock worker writes three levels in one request, waits before review, an
  store.rows.set(jobKey(id),job);let calls=0;
  const provider:TextModelProvider={async generateStructured(r){calls++;const data=r.data as {targets:Record<string,unknown>};return {data:r.schema.parse(Object.fromEntries(Object.keys(data.targets).map(edition=>{
   const v=item.material!.versions[edition as Edition];
-  return [edition,r.task==='review'?v.review:{headline:v.article.headline,body_paragraphs:v.article.bodyParagraphs,used_claim_ids:fact.claims.filter(c=>c.must_keep).map(c=>c.claim_id),omitted_optional_claim_ids:[],editorial_flags:[]}];
+  return [edition,r.task==='review'?v.review:{headline:v.article.headline,body_paragraphs:v.article.bodyParagraphs}];
  }))),usage:{input_tokens:10,output_tokens:10}};}};
  let current=await advanceWebJob(store,id,{provider,maxModelSteps:1,deferPdfs:true});assert.equal(calls,1);assert.ok(current.waitUntil!>Date.now());
  await advanceWebJob(store,id,{provider,maxModelSteps:1});assert.equal(calls,1);

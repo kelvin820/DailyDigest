@@ -15,7 +15,7 @@ function harness(){
   const output=Object.fromEntries(Object.keys(data.targets).map(edition=>{
    if(req.task==='review')return [edition,denyJunior&&edition==='junior'?{...pass,factual_status:'needs_revision',issues:[{severity:'major',span:'source fact',reason:'needs correction',claim_ids:[data.fact.claims[0].claim_id],suggested_action:'Use the verified source'}]}:pass];
    const a=packet.editions.find(e=>e.edition===edition)!.articles.find(a=>a.storyId===data.fact.story_id)!;
-   return [edition,{headline:a.headline,body_paragraphs:a.bodyParagraphs,used_claim_ids:data.fact.claims.filter(c=>c.must_keep).map(c=>c.claim_id),omitted_optional_claim_ids:[],editorial_flags:[]}];
+   return [edition,{headline:a.headline,body_paragraphs:a.bodyParagraphs}];
   }));
   if(req.task==='review')reviews++;else writes++;
   return {data:req.schema.parse(output),usage:{input_tokens:10,output_tokens:10}};
