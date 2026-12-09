@@ -1,5 +1,11 @@
 import {sleep} from 'workflow';
-import {advanceEditionStep,collectStoriesStep,loadDailyStep,researchDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,manualPublicationPdfStep,finishManualPublicationStep,failManualPublicationStep} from './steps';
+import {advanceEditionStep,collectStoriesStep,loadDailyStep,researchDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,finishManualPublicationStep,failManualPublicationStep,releasedPdfStep,finishReleasedPdfsStep} from './steps';
+
+export async function publishedPdfWorkflow(id:string,fingerprint:string){
+ 'use workflow';let error:string|undefined;
+ for(const edition of ['elementary','junior','senior'] as const){const failure=await releasedPdfStep(id,fingerprint,edition);if(failure)error=failure;}
+ await finishReleasedPdfsStep(id,fingerprint,error);return {status:error?'partial':'ready'};
+}
 
 export async function generateEditionWorkflow(id:string){
  'use workflow';
@@ -59,7 +65,6 @@ export async function manualPublicationWorkflow(id:string,fingerprint:string){
  'use workflow';
  try{
   await verifyManualPublicationStep(id,fingerprint);
-  for(const edition of ['elementary','junior','senior'] as const)await manualPublicationPdfStep(id,fingerprint,edition);
   return {status:'published',date:await finishManualPublicationStep(id,fingerprint)};
  }catch(error){await failManualPublicationStep(id,fingerprint,error instanceof Error?error.message:'PUBLICATION_FAILED');throw error;}
 }

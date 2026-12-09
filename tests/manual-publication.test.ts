@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {hash} from '../lib/pipeline/state.mjs';
 import {publicationCatalog} from '../lib/publications/catalog';
 import {importReviewPacket,advanceWebJob,jobFingerprint,jobKey,releaseKey,retryWebPdfs} from '../lib/editorial/web-jobs';
-import {queuePublication,preparePublicationEdition,finishPublication,failPublication,publicationTaskKey,type PublicationTask} from '../lib/editorial/manual-publication';
+import {queuePublication,preparePublicationEdition,finishPublication,failPublication,attachPublishedPdfs,publicationTaskKey,type PublicationTask} from '../lib/editorial/manual-publication';
 import {WEB_PREFIX,type DocumentStore} from '../lib/editorial/web-store';
 import {newsPlanKey,emptyNewsPlan} from '../lib/editorial/news-config';
 import type {WebJob,WebPdf} from '../lib/editorial/web-types';
@@ -16,6 +17,24 @@ class MemoryStore implements DocumentStore {
 }
 const receipts=(id:string,edition:string,folder=''):WebPdf[]=>['color','ink'].map(mode=>({edition,mode:mode as 'color'|'ink',path:`web-editorial/${id}/${folder?folder+'/':''}${edition}-${mode}.pdf`,sha256:'a'.repeat(64),pages:2}));
 async function ready(){const store=new MemoryStore(),id=randomUUID(),base=publicationCatalog.packets.find(p=>p.id==='2026-11-19-r5')!;await importReviewPacket(store,id,base.id,base.fingerprint);for(let i=0;i<3;i++)await advanceWebJob(store,id,{render:async(j,e)=>receipts(j.id,e)});return {store,id,job:(await store.get<WebJob>(jobKey(id)))!};}
+test('articles publish before PDFs, vocabulary is optional, and failed background files never unpublish the issue',async()=>{
+ const {store,id,job}=await ready(),usage=structuredClone(job.usage);
+ job.pdfs=[];job.status='needs_attention';job.error='PDF_OVERFLOW';
+ for(const e of job.editions)for(const a of e.articles)a.vocabulary=[];
+ store.rows.set(jobKey(id),job);const fp=jobFingerprint(job);
+ await queuePublication(store,id,fp);const release=await finishPublication(store,id,fp);
+ assert.equal(release.pdfs.length,0);assert.equal(release.pdfStatus,'pending');
+ const snapshot=structuredClone(release.editions),at=release.releasedAt;
+ await preparePublicationEdition(store,id,fp,'elementary',async(j,e,folder)=>receipts(j.id,e,folder));
+ let current=await attachPublishedPdfs(store,id,fp);assert.equal(current.pdfs.length,2);
+ await assert.rejects(preparePublicationEdition(store,id,fp,'junior',async(j,e,folder)=>{store.rows.set(WEB_PREFIX+'pdf:render:'+hash({id,edition:e,folder,fingerprint:fp,releasedAt:j.editions[0].publishedAt}),{version:1,pdfs:receipts(id,e,folder).filter(p=>p.mode==='color')});throw Error('PDF_OVERFLOW');}),/PDF_OVERFLOW/);
+ await preparePublicationEdition(store,id,fp,'senior',async(j,e,folder)=>receipts(j.id,e,folder));
+ current=await attachPublishedPdfs(store,id,fp,'PDF_OVERFLOW');
+ assert.equal(current.pdfs.length,5);assert.equal(current.pdfStatus,'failed');
+ assert.deepEqual(current.editions,snapshot);assert.equal(current.releasedAt,at);
+ assert.deepEqual((await store.get<WebJob>(jobKey(id)))!.usage,usage);
+});
+
 test('manual publication checkpoints survive a failed edition; retries reuse finished files and publish once',async()=>{
  const {store,id,job}=await ready(),fingerprint=jobFingerprint(job),models=structuredClone(job.usage),calls:string[]=[];
  const q=await queuePublication(store,id,fingerprint);assert.equal(q.attempt,1);assert.equal((await queuePublication(store,id,fingerprint)).attempt,1);

@@ -1,7 +1,7 @@
 import {hash} from '../pipeline/state.mjs';
 import {quizSlot,quizErrors,type Question} from '../learning/quiz';
 import {validQuiz,sourceHash} from '../learning/quiz-server';
-import {jobKey,saveJob,releaseKey} from './web-jobs';
+import {jobKey,saveJob,releaseKey,canPublishWebJob} from './web-jobs';
 import type {DocumentStore} from './web-store';
 import type {WebJob,WebRelease} from './web-types';
 import type {Edition} from '../../config/editions';
@@ -14,7 +14,7 @@ export function quizzesReady(job:WebJob){
 export async function lockLearning(store:DocumentStore,id:string,expected?:string){
   const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
   if(!job.learningVersion)return job;
-  if(job.status!=='needs_review'||job.activeStep||job.quizRequest)throw Error('JOB_CONFLICT');
+  if(!canPublishWebJob(job)||job.activeStep||job.quizRequest)throw Error('JOB_CONFLICT');
   if(expected!==learningFingerprint(job))throw Error('QUIZ_REVIEW_CHANGED');
   if(!job.quizLockedAt){job.quizLockedAt=new Date().toISOString();await saveJob(store,job);}return job;
 }

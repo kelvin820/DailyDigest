@@ -148,7 +148,7 @@ export async function importReviewPacket(store:DocumentStore,id:string,packetId:
  const job:WebJob={version:1,id,createdAt:now,updatedAt:now,issueDate:packet.issueDate,revision:packet.revision,status:'pending',kind:'generate',input:{kind:'generate',issueDate:packet.issueDate,sourceIds:packet.facts.map(f=>f.story_id),direction:''},facts:structuredClone(packet.facts),editions:structuredClone(packet.editions),reviews:structuredClone(packet.reviews),drafts:[],pdfs:[],model:packet.production.model,reviewerModel:packet.production.model,promptHash:executionHash(prompts),promptSnapshot:prompts,imageSnapshots:{},checkpoints:{},activeStep:null,lease:null,error:null,usage:{calls:0,inputTokens:0,outputTokens:0},events:[{at:now,message:'已匯入審核稿與模型複核，使用現有正文製作 PDF，不呼叫模型'}]};
  job.editions.forEach(i=>editionSchema.parse(i));if(!await store.create(jobKey(id),job))throw Error('JOB_CONFLICT');return job;
 }
-export type WorkerOptions={provider?:TextModelProvider;maxModelSteps?:number;repairQuizzes?:boolean;render?:(job:WebJob,edition:typeof editionKeys[number])=>Promise<WebJob['pdfs']>};
+export type WorkerOptions={provider?:TextModelProvider;maxModelSteps?:number;repairQuizzes?:boolean;deferPdfs?:boolean;render?:(job:WebJob,edition:typeof editionKeys[number])=>Promise<WebJob['pdfs']>};
 export async function retryPromptSnapshot(store:DocumentStore,id:string){
  const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status!=='needs_attention'||job.error!=='GENERATION_PROMPTS_CHANGED'||job.activeStep||job.lease&&job.lease.expiresAt>Date.now())throw Error('PROMPT_RETRY_NOT_READY');
@@ -281,6 +281,8 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
     job.imageSnapshots[slot.key]=image;job.editions.find(i=>i.edition===slot.edition)!.articles.find(a=>a.storyId===slot.fact.story_id)!.image=image;job.imageStates[slot.key]='done';event(job,'完成'+(image.caption?.startsWith('主題')?'主題概念插畫':'配圖')+' · '+slot.edition);
    }catch(error){const code=imageFailureCode(error);job.imageStates[slot.key]='failed';job.imageErrors??={};job.imageErrors[slot.key]=code;job.imageRetryAt??={};job.imageRetryAt[slot.key]=Date.now()+5*60000;event(job,'AI 配圖尚未完成 · '+slot.edition+' · '+code);console.warn('news_image_failed',{jobId:id,slot:slot.key,code});}
    await saveJob(store,job);
+  }else if(options.deferPdfs){
+   job.status='needs_review';event(job,'文章與圖片已完成；PDF 將於發布後獨立製作');
   }else{
    const edition=editionKeys.find(e=>job.pdfs.filter(p=>p.edition===e).length!==2);
    if(edition){
@@ -299,13 +301,11 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
 
 export function canPublishWebJob(job:WebJob){
  // Learning exercises are optional: an unfinished quiz must never hold the paper.
- if(job.status!=='needs_review'||job.editions.length!==3||job.pdfs.length!==6||job.reviews.length!==12||job.activeStep)return false;
+ if(!(job.status==='needs_review'||job.status==='needs_attention'&&job.error?.startsWith('PDF_'))||job.editions.length!==3||job.reviews.length!==12||job.activeStep||job.lease&&job.lease.expiresAt>Date.now())return false;
  if(job.input.kind==='news'&&job.editions.some(e=>e.articles.some(a=>a.image.kind!=='generated_illustration')))return false;
  if(job.editions.some(i=>!editionSchema.safeParse(i).success)||job.drafts.some(d=>d.errors.some(e=>!isLengthReminder(e))))return false;
  if(new Set(job.reviews.map(r=>r.storyId+':'+r.edition)).size!==12)return false;
  for(const fact of job.facts){
-  const terms=job.editions.flatMap(i=>i.articles.filter(a=>a.storyId===fact.story_id).flatMap(a=>a.vocabulary.map(v=>learningTermKey(v.term))));
-  if(terms.length!==6||new Set(terms).size!==6)return false;
   if(job.reviews.filter(r=>r.storyId===fact.story_id).length!==3)return false;
  }
  return job.reviews.every(r=>r.factual_status==='pass'&&r.level_fit==='suitable'&&r.suitability==='pass'&&r.publish_recommendation==='pass'&&!r.issues.some(i=>i.severity!=='minor'));
@@ -318,7 +318,7 @@ export async function publishWebJob(store:DocumentStore,id:string,fingerprint:st
  if(old?.jobId===id)return old;
  if(old&&old.createdAt>=job.createdAt)throw Error('NEWER_ISSUE_ALREADY_RELEASED');
  const quizzes=Object.fromEntries(job.editions.flatMap(e=>e.articles.flatMap(a=>{const slot=quizSlot(e.edition,a.storyId),quiz=job.quizzes?.[slot];return quiz&&validQuiz(quiz,a)?[[slot,quiz]]:[];})));
- const releasedAt=publication?.releasedAt??new Date().toISOString(),release:WebRelease={version:(old?.version??0)+1,jobId:id,fingerprint,issueDate:job.issueDate,createdAt:job.createdAt,releasedAt,approvalMethod:publication?.approvalMethod??'web_manual',editions:publicationEditions(job,releasedAt),pdfs:publication?.pdfs??job.pdfs,...(job.learningVersion?{learningVersion:job.learningVersion,quizzes}:{})};
+ const releasedAt=publication?.releasedAt??new Date().toISOString(),release:WebRelease={version:(old?.version??0)+1,jobId:id,fingerprint,issueDate:job.issueDate,createdAt:job.createdAt,releasedAt,approvalMethod:publication?.approvalMethod??'web_manual',editions:publicationEditions(job,releasedAt),pdfs:publication?.pdfs??[],pdfStatus:publication?.pdfs.length===6?'ready':'pending',...(job.learningVersion?{learningVersion:job.learningVersion,quizzes}:{})};
  if(!(old?await store.compare(key,old.version,release):await store.create(key,release)))throw Error('PUBLICATION_CONFLICT');
  return release;
 }

@@ -13,7 +13,7 @@ export const articleSchema = z.object({
   category: z.enum(['world', 'business', 'technology', 'culture', 'nature', 'science']),
   contentKind: z.enum(['news', 'update', 'knowledge']), headline: z.string().min(1).max(130),
   bodyParagraphs: z.array(z.string().min(1)).min(1).max(2), wordCount: z.number().int(),
-  vocabulary: z.array(vocabularySchema).length(2), image: z.object({
+  vocabulary: z.array(vocabularySchema).max(2), image: z.object({
     assetId: z.string().min(1), alt: z.string().min(1), caption: z.string(),
     kind: z.enum(['event_photo', 'file_photo', 'illustration', 'generated_illustration', 'icon']),
     credit: z.string().min(1), licenseUrl: httpsUrl.optional(), sourcePage: httpsUrl.optional(),
@@ -47,7 +47,7 @@ export const editionSchema = z.object({
     if (a.order !== i + 1 || s.count !== a.wordCount || (payload.lengthPolicy!=='advisory'&&(s.count < rules.min || s.count > rules.max ||
       s.average > rules.avg || s.max > rules.maxSentence))) ctx.addIssue({ code: 'custom', path: ['articles', i],
       message: 'Order or word/sentence limits failed: ' + JSON.stringify(s) });
-    if (new Set(a.vocabulary.map(v => v.term.toLowerCase())).size !== 2) ctx.addIssue({
+    if (new Set(a.vocabulary.map(v => v.term.toLowerCase())).size !== a.vocabulary.length) ctx.addIssue({
       code: 'custom', path: ['articles', i, 'vocabulary'], message: 'Two distinct vocabulary terms required' });
     for (const v of a.vocabulary) if (!containsTerm(body, v.term)) ctx.addIssue({ code: 'custom',
       path: ['articles', i, 'vocabulary'], message: 'Term absent from body: ' + v.term });

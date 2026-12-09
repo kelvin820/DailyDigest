@@ -1,6 +1,6 @@
 import {start} from 'workflow/api';
 import {HookConflictError} from 'workflow/errors';
-import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manualPublicationWorkflow} from '../../workflows/edition';
+import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manualPublicationWorkflow,publishedPdfWorkflow} from '../../workflows/edition';
 import {campaignKey,type BackfillCampaign} from './backfill';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import {newsPlanKey,emptyNewsPlan,type NewsPlan} from './news-config';
@@ -38,4 +38,13 @@ export async function startManualPublication(store:DocumentStore,id:string,finge
   catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
   return changeDocument<import('./manual-publication').PublicationTask>(store,publicationTaskKey(id,fingerprint),()=>task,t=>{t.runId=runId;t.updatedAt=new Date().toISOString();});
  }catch(error){await failPublication(store,id,fingerprint,error);throw error;}
+}
+
+export async function startPublishedPdfs(store:DocumentStore,id:string,fingerprint:string){
+ const key=WEB_PREFIX+'workflow:published-pdfs:'+id+':'+fingerprint;
+ const prior=await store.get<{version:number;runId:string}>(key);if(prior)return prior.runId;
+ const token='dayday:published-pdfs:v1:'+id+':'+fingerprint;
+ let runId:string;try{runId=(await start(publishedPdfWorkflow,[id,fingerprint],{experimental_hook:{token,experimental_minRetention:'7 days'}})).runId;}
+ catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
+ await store.create(key,{version:1,runId});return runId;
 }
