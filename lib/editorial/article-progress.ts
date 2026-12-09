@@ -1,6 +1,7 @@
 import {editionKeys} from '../../config/editions';
 import {articleSchema} from '../schemas/edition';
 import {reviewSchema} from '../schemas/editorial';
+import {publishableBodyReview} from '../pipeline/story-batch';
 import {hash} from '../pipeline/state.mjs';
 import type {WebJob} from './web-types';
 
@@ -14,7 +15,7 @@ export function completedArticleCount(job:Pick<WebJob,'facts'|'editions'> & Part
   if(checkpoint?.status!=='success'||!checkpoint.output||checkpoint.outputHash!==hash(checkpoint.output))continue;
   const output=checkpoint.output as {article?:unknown;review?:unknown};
   const article=articleSchema.safeParse(output.article),review=reviewSchema.safeParse(output.review);
-  if(article.success&&article.data.storyId===fact.story_id&&review.success&&review.data.factual_status==='pass'&&review.data.level_fit==='suitable'&&review.data.suitability==='pass'&&!review.data.issues.some(i=>i.severity!=='minor'))count++;
+  if(article.success&&article.data.storyId===fact.story_id&&review.success&&publishableBodyReview(review.data))count++;
  }
  return count;
 }

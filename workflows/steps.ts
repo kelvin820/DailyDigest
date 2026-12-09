@@ -29,7 +29,7 @@ repairDailyQuizzesStep.maxRetries=0;
 export async function loadDailyStep(date:string){'use step';return scheduledPlan(documentStore(),date);}
 export async function researchDailyStep(date:string){'use step';try{await researchScheduledNews(documentStore(),date);}catch{await recordNewsFailure(documentStore(),date,'EARLY_RESEARCH_FAILED_RETRY_AT_SELECTION');}}
 researchDailyStep.maxRetries=0;
-export async function prepareDailyStep(date:string){'use step';return prepareScheduledJob(documentStore(),date);}
+export async function prepareDailyStep(date:string){'use step';return prepareScheduledJob(documentStore(),date,{waitForStock:true});}
 prepareDailyStep.maxRetries=0;
 export async function recordDailyFailureStep(date:string,code:string){'use step';await recordNewsFailure(documentStore(),date,code.replace(/https?:\/\/\S+/g,'[url]').slice(0,180));}
 export async function advanceEditionStep(id:string){
@@ -45,7 +45,7 @@ export async function advanceEditionStep(id:string){
   if(!job.storyTask&&!job.editions.length&&job.facts.length===4&&job.input.kind==='news'&&job.input.autoSelect&&job.storyTaskCollection!==hash(job.facts.map(f=>f.story_id))){
    const tasks=await prepareStoryTasks(store,id);if(tasks)return {status:'pending' as const,error:null,waitUntil:undefined,storyTasks:tasks};
   }
-  job=await advanceWebJob(store,id,{maxModelSteps:3,deferPdfs:true});
+  job=await advanceWebJob(store,id,{maxModelSteps:job.storyStock?1:3,deferPdfs:true});
  }
  if(job.status==='needs_attention'&&transientModelError(job.error))job=await retryTransientWebJob(store,id);
  if(job.status==='needs_attention'&&job.error?.startsWith('NEEDS_REVIEW:'))job=await retryAutomaticNewsStory(store,id);
@@ -105,4 +105,13 @@ export async function releasedPdfStep(id:string,fingerprint:string,edition:typeo
 releasedPdfStep.maxRetries=0;
 export async function finishReleasedPdfsStep(id:string,fingerprint:string,error?:string){
  'use step';await (await import('../lib/editorial/manual-publication')).attachPublishedPdfs(documentStore(),id,fingerprint,error);invalidateWebReleases();
+}
+
+export async function prepareStockStep(date:string){
+ 'use step';try{return await (await import('../lib/editorial/story-stock')).prepareStockStory(documentStore(),date);}
+ catch(e){console.warn('story_stock_preparation_stopped',{code:e instanceof Error&&/^[A-Z_]+$/.test(e.message)?e.message:'STOCK_PREPARATION_FAILED'});return {skip:'preparation_stopped'};}
+}
+prepareStockStep.maxRetries=0;
+export async function finishStockStep(id:string,error?:string){
+ 'use step';const result=await (await import('../lib/editorial/story-stock')).finishStockStory(documentStore(),id,error);console.info('story_stock_completed',result);
 }

@@ -34,7 +34,8 @@ async function setup(){
  try{job=await createWebJob(store,id,{kind:'news',learningVersion:'quiz-v1',issueDate:packet.issueDate,roundId,sourceIds:round.recommendedIds,autoSelect:true});}
  finally{if(priorKey===undefined)delete process.env.LLM_API_KEY;else process.env.LLM_API_KEY=priorKey;}
  const facts=candidates.map((c,i)=>({...structuredClone(packet.facts[i%4]),story_id:'news-'+c.id.slice(0,24),event_key:c.eventKey!}));
- job.facts=facts.slice(0,4);
+ // These fixtures represent persisted, paid jobs using the pre-batch contract.
+ delete job.writingMode;job.facts=facts.slice(0,4);
  for(const [i,c] of candidates.entries())job.checkpoints['intake:'+c.id]=checkpoint(c,facts[i]);
  store.rows.set(jobKey(id),structuredClone(job));
  return {store,id,job,round,facts};
@@ -125,7 +126,10 @@ test('an interrupted replacement is replayable and a failed daily workflow is re
 });
 
 test('independent story jobs preserve reusable checkpoints and aggregate usage exactly once across two concurrent workers',async()=>{
- const {store,id,facts}=await setup(),children=(await prepareStoryTasks(store,id))!;
+ const {store,id,facts}=await setup();
+ // Persisted jobs from before the migration retain the original paid checkpoint contract.
+ const legacy=(await store.get<WebJob>(jobKey(id)))!;delete legacy.writingMode;store.rows.set(jobKey(id),legacy);
+ const children=(await prepareStoryTasks(store,id))!;
  assert.equal(children.length,4);assert.deepEqual(await prepareStoryTasks(store,id),children);
  let calls=0;
  const provider:TextModelProvider={async generateStructured(r){calls++;const d=r.data as {fact:typeof facts[number]},index=facts.findIndex(f=>f.story_id===d.fact.story_id)%4,edition=r.system.match(/Audience edition: ([a-z]+)/)?.[1],a=packet.editions.find(e=>e.edition===edition)?.articles[index];

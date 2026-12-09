@@ -40,6 +40,8 @@ export type WebJob={version:number;id:string;createdAt:string;updatedAt:string;i
  additionalNewsCandidates?:NewsCandidate[];recoveryRounds?:string[];
  sourceRecoveryVersion?:number;
  storyReplacements?:{at:string;slot:number;from:string;to:string;reason:string;edition:'elementary'|'junior'|'senior';roleFallback:boolean}[];
+ storyStock?:{id:string;candidateId:string};
+ writingMode?:'story-batch-v1';textProvider?:'google'|'nvidia';
  storyTask?:{parentId:string;storyId:string};storyPrepared?:boolean;storyTasks?:Record<string,string>;
  storyTaskUsage?:Record<string,WebJob['usage']>;
  storyTaskCollection?:string;

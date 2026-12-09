@@ -7,6 +7,7 @@ import {createWebJob,jobKey,releaseKey,jobFingerprint,canPublishWebJob,publishWe
 import type {WebJob,WebRelease,WebPdf} from './web-types';
 import {authorizedBackfill} from './backfill';
 import {selectStoryMix} from './news-selection';
+import {claimPreparedStories} from './story-stock';
 import {hash} from '../pipeline/state.mjs';
 export async function scheduledPlan(store:DocumentStore,date:string){
  z.iso.date().parse(date);const settings=await getNewsSettings(store);
@@ -20,11 +21,18 @@ export async function researchScheduledNews(store:DocumentStore,date:string){
  if(round?.status==='ready'&&round.issueDate===date&&hash(round.settings)===hash(settings)&&Date.now()-Date.parse(round.createdAt)<6*3600000)return;
  await refreshNewsRound(store,date);
 }
-export async function prepareScheduledJob(store:DocumentStore,date:string,options:{refresh?:typeof refreshNewsRound}={}){
+type PreparedJob={skip:true}|{skip:false;id:string};
+type WaitingStock={skip:false;waitingForStock:true;waitUntil:number};
+export function prepareScheduledJob(store:DocumentStore,date:string,options:{refresh?:typeof refreshNewsRound;waitForStock:true}):Promise<PreparedJob|WaitingStock>;
+export function prepareScheduledJob(store:DocumentStore,date:string,options?:{refresh?:typeof refreshNewsRound;waitForStock?:false}):Promise<PreparedJob>;
+export async function prepareScheduledJob(store:DocumentStore,date:string,options:{refresh?:typeof refreshNewsRound;waitForStock?:boolean}={}):Promise<PreparedJob|WaitingStock>{
  const settings=await getNewsSettings(store);if(!settings.autoEnabled)return {skip:true as const};
  if(await store.get<WebRelease>(releaseKey(date)))return {skip:true as const};
  let plan=await store.get<NewsPlan>(newsPlanKey(date));
  if(plan?.jobId){const job=await store.get<WebJob>(jobKey(plan.jobId));if(job){await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.lockedAt=new Date().toISOString();});return {skip:false as const,id:job.id};}}
+ if(plan?.selectedBy!=='manual'){const stocked=await claimPreparedStories(store,date);if(stocked){const job=(await store.get<WebJob>(jobKey(stocked)))!;await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.jobId=stocked;p.roundId=job.input.kind==='news'?job.input.roundId:null;p.selectedIds=job.input.kind==='news'?job.input.sourceIds:[];p.selectedBy='llm';p.lockedAt=new Date().toISOString();p.updatedAt=new Date().toISOString();p.error=null;});return {skip:false as const,id:stocked};}}
+ const deadline=Date.parse(date+'T'+settings.publishTime+':00+08:00');
+ if(options.waitForStock&&Date.now()<deadline-2*3600000&&!(plan?.selectedBy==='manual'&&plan.selectedIds.length===4))return {skip:false as const,waitingForStock:true as const,waitUntil:Math.min(Date.now()+3600000,deadline-2*3600000)};
  let round=plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
  const manual=!!round&&round.status==='ready'&&plan?.roundId===round.id&&plan.selectedBy==='manual'&&plan.selectedIds.length===4;
  const reusable=round?.status==='ready'&&round.issueDate===date&&round.recommendedIds.length===4&&hash(round.settings)===hash(settings)&&Date.now()-Date.parse(round.createdAt)<6*3600000;
@@ -33,7 +41,7 @@ export async function prepareScheduledJob(store:DocumentStore,date:string,option
  const ids=manual?plan!.selectedIds:selectStoryMix(round.candidates,date,plan?.selectedBy==='manual'?plan.selectedIds:[]).map(c=>c.id);
  if(ids.length!==4)throw Error('NEWS_POOL_TOO_SMALL');
  await selectNews(store,date,round.id,ids,manual?'manual':'llm');
- const id=randomUUID();await createWebJob(store,id,{kind:'news',learningVersion:'quiz-v1',issueDate:date,roundId:round.id,sourceIds:ids,direction:settings.direction,imageGeneration:true,autoSelect:!manual});
+ const id=randomUUID();await createWebJob(store,id,{kind:'news',issueDate:date,roundId:round.id,sourceIds:ids,direction:settings.direction,imageGeneration:true,autoSelect:!manual});
  await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.jobId=id;p.lockedAt=new Date().toISOString();p.updatedAt=new Date().toISOString();p.error=null;});
  return {skip:false as const,id};
 }

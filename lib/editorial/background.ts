@@ -1,6 +1,6 @@
 import {start} from 'workflow/api';
 import {HookConflictError} from 'workflow/errors';
-import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manualPublicationWorkflow,publishedPdfWorkflow} from '../../workflows/edition';
+import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manualPublicationWorkflow,publishedPdfWorkflow,stockStoryWorkflow} from '../../workflows/edition';
 import {campaignKey,type BackfillCampaign} from './backfill';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import {newsPlanKey,emptyNewsPlan,type NewsPlan} from './news-config';
@@ -47,4 +47,10 @@ export async function startPublishedPdfs(store:DocumentStore,id:string,fingerpri
  let runId:string;try{runId=(await start(publishedPdfWorkflow,[id,fingerprint],{experimental_hook:{token,experimental_minRetention:'7 days'}})).runId;}
  catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
  await store.create(key,{version:1,runId});return runId;
+}
+
+export async function startStockPreparation(date:string,slot:number){
+ const token='dayday:story-stock:v1:'+date+':'+slot;
+ try{return (await start(stockStoryWorkflow,[date],{experimental_hook:{token,experimental_minRetention:'7 days'}})).runId;}
+ catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;return e.conflictingRunId;}
 }

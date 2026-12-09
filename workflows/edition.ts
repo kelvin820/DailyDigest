@@ -1,10 +1,16 @@
 import {sleep} from 'workflow';
-import {advanceEditionStep,collectStoriesStep,loadDailyStep,researchDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,finishManualPublicationStep,failManualPublicationStep,releasedPdfStep,finishReleasedPdfsStep} from './steps';
+import {advanceEditionStep,collectStoriesStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,finishManualPublicationStep,failManualPublicationStep,releasedPdfStep,finishReleasedPdfsStep,prepareStockStep,finishStockStep} from './steps';
 
 export async function publishedPdfWorkflow(id:string,fingerprint:string){
  'use workflow';let error:string|undefined;
  for(const edition of ['elementary','junior','senior'] as const){const failure=await releasedPdfStep(id,fingerprint,edition);if(failure)error=failure;}
  await finishReleasedPdfsStep(id,fingerprint,error);return {status:error?'partial':'ready'};
+}
+
+export async function stockStoryWorkflow(date:string){
+ 'use workflow';const selected=await prepareStockStep(date);if(!('id' in selected)||!selected.id)return selected;
+ try{const state=await generateEditionWorkflow(selected.id);await finishStockStep(selected.id,state.status==='needs_review'?undefined:state.error??'STOCK_GENERATION_FAILED');return state;}
+ catch(e){await finishStockStep(selected.id,e instanceof Error?e.message:'STOCK_GENERATION_FAILED');return {status:'failed'};}
 }
 
 export async function generateEditionWorkflow(id:string){
@@ -32,11 +38,13 @@ export async function dailyEditionWorkflow(date:string){
  'use workflow';
  try{
   const plan=await loadDailyStep(date);if(!plan.enabled)return {status:'disabled'};
-  await sleep(new Date(plan.researchAt));await researchDailyStep(date);
   await sleep(new Date(plan.prepareAt));
   let selected:Awaited<ReturnType<typeof prepareDailyStep>>|undefined;
-  for(let retry=0;retry<3;retry++){try{selected=await prepareDailyStep(date);break;}catch(error){if(String(error).includes('MODEL_RATE_LIMITED')&&retry<2)await sleep('1m');else if(String(error).includes('MODEL_SCHEMA_INVALID')&&retry===0)await sleep('10s');else throw error;}}
-  if(!selected)throw Error('DAILY_PREPARATION_INCOMPLETE');if(selected.skip)return {status:'already_released_or_disabled'};
+  for(let check=0;check<72;check++){
+   for(let retry=0;retry<3;retry++){try{selected=await prepareDailyStep(date);break;}catch(error){if(String(error).includes('MODEL_RATE_LIMITED')&&retry<2)await sleep('1m');else if(String(error).includes('MODEL_SCHEMA_INVALID')&&retry===0)await sleep('10s');else throw error;}}
+   if(selected&&'waitingForStock' in selected){await sleep(new Date(selected.waitUntil));continue;}break;
+  }
+  if(!selected||'waitingForStock' in selected)throw Error('DAILY_PREPARATION_INCOMPLETE');if(selected.skip)return {status:'already_released_or_disabled'};
   const state=await generateEditionWorkflow(selected.id);
   if(state.status!=='needs_review'){await recordDailyFailureStep(date,state.error||'GENERATION_INCOMPLETE');return state;}
   // Publish the verified paper immediately; unfinished exercises stay private.

@@ -9,6 +9,7 @@ import {benchmarkRuns} from './benchmarks';
 import {sourceLibrary,sourceChoices} from './library';
 import {resolveRegeneration,regenerateOneStory} from './regeneration';
 import {produceEditions} from '../pipeline/editorial';
+import {produceStoryBatches,publishableBodyReview} from '../pipeline/story-batch';
 import {hash} from '../pipeline/state.mjs';
 import {NvidiaProvider,ModelRateLimitError,type TextModelProvider,type GenerationRequest} from '../providers/text';
 import {webBudget} from './web-budget';
@@ -87,6 +88,7 @@ export async function createWebJob(store:DocumentStore,id:string,raw:unknown){
  const job:WebJob={version:1,id,createdAt:now,updatedAt:now,issueDate,revision:Math.floor(Date.now()/1000),status:'pending',kind:input.kind==='news'?'generate':input.kind,input,facts,context,model,reviewerModel,promptHash:executionHash(prompts),promptSnapshot:prompts,imageSnapshots,checkpoints:{},activeStep:null,lease:null,editions:[],drafts:[],reviews,pdfs:[],error:null,events:[{at:now,message:'已儲存生成要求與來源快照'}],usage:{calls:0,inputTokens:0,outputTokens:0},...(learningVersion?{learningVersion,quizzes:quizzes??{}}:{})};
  if(input.kind==='news'){
   const round=(await store.get<NewsRound>(newsRoundKey(input.roundId)))!;
+  job.writingMode='story-batch-v1';job.textProvider='nvidia';
   job.intakeCandidates=input.sourceIds.map(id=>structuredClone(round.candidates.find(c=>c.id===id)!));job.execution='workflow';job.imageStates={};if(input.campaignId)job.campaignId=input.campaignId;
  }
  if(!await store.create(jobKey(id),job))return createWebJob(store,id,raw);return job;
@@ -173,7 +175,7 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
    const key='invalid:'+job.activeStep+':'+raw.attempt,value={status:'success' as const,inputHash:hash({task:raw.task,model:raw.model}),output:raw,outputHash:hash(raw)};
    const prior=job.checkpoints[key];if(prior&&prior.outputHash!==value.outputHash)job.checkpoints['archived:'+key+':'+prior.outputHash]=prior;
    job.checkpoints[key]=value;event(job,'已保存無法解析的模型回覆，保留用量與診斷');await saveJob(store,job);
-  });
+  },job.writingMode==='story-batch-v1'?{maxFormatRepairs:0,responseFormat:'json_schema'}:{});
   const provider:TextModelProvider={cacheIdentity:'vercel-web-v1',async generateStructured<T>(req:GenerationRequest<T>){
    const key=hash({task:req.task,system:req.system,data:req.data,model:req.model});
    const recovered=recoverStructuredReply(job.checkpoints,key,req);if(recovered){event(job,'已依目前驗證規則恢復原先付費回覆，不重複呼叫模型');return recovered;}
@@ -191,7 +193,7 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
    catch(error){metric.status='failed';metric.error=error instanceof Error?error.message.slice(0,120):'MODEL_FAILED';throw error;}
    finally{metric.endedAt=new Date().toISOString();metric.responses=job.usage.calls-before;}
   }};
-  const checkpoint=async(key:string,value:Checkpoint)=>{const previous=job.checkpoints[key];if(previous&&previous.outputHash!==value.outputHash)job.checkpoints['archived:'+key+':'+previous.outputHash]=previous;job.checkpoints[key]=value;job.activeStep=null;event(job,'完成 '+key);if(!key.includes(':accepted:'))await saveJob(store,job);};
+  const checkpoint=async(key:string,value:Checkpoint)=>{const previous=job.checkpoints[key];if(previous&&previous.outputHash!==value.outputHash)job.checkpoints['archived:'+key+':'+previous.outputHash]=previous;job.checkpoints[key]=value;job.activeStep=null;event(job,'完成 '+key);if(job.storyStock&&calls>0)job.waitUntil=Date.now()+60000;if(!key.includes(':accepted:'))await saveJob(store,job);};
   if(job.quizRequest){
    const request=job.quizRequest,slot=quizSlot(request.edition,request.storyId),quiz=job.quizzes?.[slot],article=job.editions.find(e=>e.edition===request.edition)?.articles.find(a=>a.storyId===request.storyId);
    if(!article||!quiz)throw Error('QUIZ_SOURCE_CHANGED');
@@ -215,7 +217,7 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
      if(!retryableImageError(code))throw error;
      job.imageRetryAt??={};job.imageRetryAt[slot]=Date.now()+60000;job.waitUntil=job.imageRetryAt[slot];event(job,'配圖暫時失敗，僅續作缺圖 · '+edition);}
    }
-  }else if(job.input.kind==='news'&&job.facts.length<4){
+  }else if(job.input.kind==='news'&&!job.storyTask&&job.facts.length<4){
    const candidate=job.intakeCandidates!.find(c=>!job.facts.some(f=>f.story_id==='news-'+c.id.slice(0,24)))!;
    const replaceUnavailable=async(code:string)=>{
     if(job.input.kind!=='news'||!job.input.autoSelect)throw Error(code);
@@ -245,13 +247,14 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
    }
    if(fact.sensitivity==='high'){await replaceUnavailable('NEWS_SENSITIVE_STORY');return job;}
    job.facts.push(fact);
+   if(job.storyStock)job.storyTask={parentId:job.id,storyId:fact.story_id};
    // Replacing an earlier story must not change the order (and cache inputs)
    // of the other three stories when its new fact bundle is added later.
    job.facts.sort((a,b)=>job.intakeCandidates!.findIndex(c=>'news-'+c.id.slice(0,24)===a.story_id)-job.intakeCandidates!.findIndex(c=>'news-'+c.id.slice(0,24)===b.story_id));
    event(job,'已核對來源 '+job.facts.length+' / 4 · '+candidate.title);await saveJob(store,job);
   }else if(!job.editions.length){
    if(job.input.kind!=='regenerate'){
-    const result=await produceEditions({facts:job.facts,issueDate:job.issueDate,revision:job.revision,provider,
+    const result=await (job.writingMode==='story-batch-v1'?produceStoryBatches:produceEditions)({facts:job.facts,issueDate:job.issueDate,revision:job.revision,provider,
      writerModel:job.model,reviewerModel:job.reviewerModel,storyCount:4,lengthPolicy:'advisory',direction:job.input.direction,prompts,learningVersion:job.learningVersion,learningPromptsSnapshotted:!!job.learningVersion,prepareStoryId:job.storyTask?.storyId,
      store:{get:async key=>job.checkpoints[key],set:async(key,value)=>checkpoint(key,value as Checkpoint)}});
     if(job.storyTask){job.storyPrepared=true;event(job,'獨立故事三程度稿件已完成，開始配圖');return job;}
@@ -308,7 +311,7 @@ export function canPublishWebJob(job:WebJob){
  for(const fact of job.facts){
   if(job.reviews.filter(r=>r.storyId===fact.story_id).length!==3)return false;
  }
- return job.reviews.every(r=>r.factual_status==='pass'&&r.level_fit==='suitable'&&r.suitability==='pass'&&r.publish_recommendation==='pass'&&!r.issues.some(i=>i.severity!=='minor'));
+ return job.reviews.every(publishableBodyReview);
 }
 export async function publishWebJob(store:DocumentStore,id:string,fingerprint:string,reviewed:boolean,publication?:{pdfs:WebJob['pdfs'];releasedAt:string;approvalMethod?:'scheduled_auto'}){
  const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');

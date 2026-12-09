@@ -24,7 +24,7 @@ export async function retryTransientWebJob(store:DocumentStore,id:string){
  const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status!=='needs_attention'||!transientModelError(job.error)||!job.activeStep||job.lease&&job.lease.expiresAt>Date.now())return job;
  const step=job.activeStep,counts=job.modelRecoveryCounts??{},attempt=job.modelRecoveryPending?.attempt??(counts[step]??0)+1;
- if(attempt>2||Object.values(counts).reduce((n,v)=>n+v,0)>=6)return job;
+ if(attempt>(job.storyStock?1:2)||Object.values(counts).reduce((n,v)=>n+v,0)>=(job.storyStock?2:6))return job;
  const day=job.modelRecoveryPending?.day??job.activeUsageDay??taipeiDate(new Date(job.updatedAt)),key=WEB_PREFIX+'usage:'+(job.campaignId?'backfill:'+job.campaignId:day);
  const ledger=await store.get<Usage>(key),pending=ledger?.reservations.filter(r=>r.jobId===id&&['reserved','unknown'].includes(r.status)&&!r.acknowledgedAt)??[];
  const ticket=job.modelRecoveryPending?.ticket??pending[0]?.id,r=ledger?.reservations.find(v=>v.id===ticket);
