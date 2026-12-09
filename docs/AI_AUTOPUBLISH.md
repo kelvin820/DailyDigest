@@ -1,3 +1,7 @@
+# Current trial cadence — 2026-12-09
+
+The owner replaced daily publication with one issue every three days: next December 11 at noon Taipei, then December 14 and 17, anchored to December 8. Research and generation start a day before release. Off-days do not create separate issues or missed-deadline alerts. Existing daily cron entry points reuse the upcoming issue's durable workflow. The two Codex acceptance schedules now run every three days from December 11; seven consecutive real issues remain unproven. See [cadence, translation and evidence](TRIAL_CADENCE_TRANSLATION.md). Earlier daily targets below are historical.
+
 > 2026-12-08 更新：測驗為可選學習內容，不阻擋每日／回補或人工發布；未通過的題組不公開。已移除自動出刊前修題迴圈，避免重試消耗與整期停刊。下方先前的測驗出刊門檻已被本次政策取代。
 
 # AI 預設出刊流程（2026-12-07）

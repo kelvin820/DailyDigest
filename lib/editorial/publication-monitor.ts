@@ -6,6 +6,7 @@ export function evaluatePublicationMonitor(state:Awaited<ReturnType<typeof publi
  const common={date:state.date,publicationStatus:state.status,deadline:state.deadline};
  const result=(healthy:boolean,reason:string)=>({...common,healthy,reason,...('counts' in state?{counts:state.counts,publishedAt:state.publishedAt,onTime:state.onTime}:{})});
  const deadline=Date.parse(state.deadline);
+ if(state.status==='not_scheduled')return result(true,'not_a_publication_day');
  if(!Number.isFinite(deadline))return result(false,'invalid_publication_deadline');
  if(state.status==='published'){
   const c=state.counts;

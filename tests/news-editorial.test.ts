@@ -1,10 +1,11 @@
+import {isPublicationDate} from '../config/publication-cadence.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {parseNewsFeed,validateShortlist,refreshNewsRound,selectNews,extractNewsFact,originalQuote} from '../lib/editorial/news';
 import {defaultNewsSettings,newsSources,newsSettingsSchema,newsRoundKey,newsPlanKey,saveNewsSettings,scheduleTimes,type NewsCandidate,type NewsRound,type NewsPlan} from '../lib/editorial/news-config';
 import {prepareScheduledJob,publishScheduledJob} from '../lib/editorial/news-schedule';
-import {importReviewPacket,advanceWebJob,jobKey,jobFingerprint,releaseKey} from '../lib/editorial/web-jobs';
+import {createWebJob,importReviewPacket,advanceWebJob,jobKey,jobFingerprint,releaseKey} from '../lib/editorial/web-jobs';
 import type {WebJob,WebRelease} from '../lib/editorial/web-types';
 import type {DocumentStore} from '../lib/editorial/web-store';
 import type {TextModelProvider} from '../lib/providers/text';
@@ -19,10 +20,20 @@ class Memory implements DocumentStore{
  async compare<T extends {version:number}>(key:string,version:number,value:T){if((this.rows.get(key) as T)?.version!==version)return false;this.rows.set(key,structuredClone(value));return true;}
  async list<T>(prefix:string){return [...this.rows].filter(([k])=>k.startsWith(prefix)).map(([,v])=>structuredClone(v) as T);}
 }
-const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-const candidates=():NewsCandidate[]=>Array.from({length:10},(_,i)=>({id:String(i).padStart(64,'a'),sourceId:'bbc-world',publisher:'BBC',title:'Interesting reported story '+i,url:'https://www.bbc.com/news/articles/'+i,publishedAt:new Date(Date.now()-3600000).toISOString(),excerpt:'A verified discovery and its concrete details.',category:['world','culture','nature'][i%3] as NewsCandidate['category']}));
+const today=()=>{let d=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());while(!isPublicationDate(d))d=new Date(Date.parse(d+'T00:00:00Z')-86400000).toISOString().slice(0,10);return d;};
+const candidates=():NewsCandidate[]=>Array.from({length:10},(_,i)=>({id:String(i).padStart(64,'a'),sourceId:'bbc-world',publisher:'BBC',title:'Interesting reported story '+i,url:'https://www.bbc.com/news/articles/'+i,publishedAt:new Date(Date.parse(today()+'T04:00:00Z')-3600000).toISOString(),excerpt:'A verified discovery and its concrete details.',category:['world','culture','nature'][i%3] as NewsCandidate['category']}));
 const rank=(items:NewsCandidate[])=>({stories:items.map((c,i)=>({id:c.id,titleZh:'故事 '+i,summaryZh:'有來源的新聞摘要',whyZh:'具體而有趣的發現',category:c.category,eventKey:'distinct-event-'+i,score:90-i})),recommendedIds:items.slice(0,4).map(c=>c.id)});
 async function readyRound(store:Memory){const id=randomUUID(),items=candidates(),round:NewsRound={version:1,id,issueDate:today(),createdAt:new Date().toISOString(),settings:structuredClone(defaultNewsSettings),status:'ready',candidates:items.map((c,i)=>({...c,...rank(items).stories[i]})),recommendedIds:items.slice(0,4).map(c=>c.id),failures:[],usage:{calls:1,inputTokens:50,outputTokens:50}};await store.create(newsRoundKey(id),round);return round;}
+
+test('news preparation accepts the upcoming scheduled issue before publication day and rejects later or off-day issues',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-10T01:00:00Z')});
+ const previous=process.env.LLM_API_KEY;process.env.LLM_API_KEY='synthetic';t.after(()=>{if(previous===undefined)delete process.env.LLM_API_KEY;else process.env.LLM_API_KEY=previous;});
+ for(const date of ['2026-12-11','2026-12-12','2026-12-14']){
+  const store=new Memory(),round=await readyRound(store);round.issueDate=date;store.rows.set(newsRoundKey(round.id),round);
+  const create=()=>createWebJob(store,randomUUID(),{kind:'news',issueDate:date,roundId:round.id,sourceIds:round.recommendedIds,autoSelect:true,imageGeneration:true});
+  if(date==='2026-12-11'){const job=await create();assert.equal(job.issueDate,date);assert.equal(job.usage.calls,0);}else await assert.rejects(create,/FUTURE_ISSUE_DATE/);
+ }
+});
 
 test('live RSS rejects private/unapproved URLs, entities and stale/future articles; descriptions are inert text',()=>{
  const at=new Date(),date=at.toUTCString(),source=newsSources[0];

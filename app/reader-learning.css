@@ -20,6 +20,8 @@
 .article-speech select{background:transparent;border:0;color:inherit;padding:4px}.article-speech span{font-size:11px}
 .reading-quiz{margin:20px 0 12px;border-block:1px solid #20201e44;padding:13px 0;font-size:13px;line-height:1.65}
 .reading-quiz>summary{font-weight:600;color:var(--accent)}.quiz-question{border:0;padding:15px 0;margin:0;min-width:0}
+.article-translation{margin:18px 0;border-block:1px solid #20201e33;padding:12px 0;font-size:14px;line-height:1.8}.article-translation>summary{font-weight:600;color:var(--accent);cursor:pointer}.article-translation h3{font-size:17px;line-height:1.5}.article-translation p{margin:12px 0}
+@media print{.article-translation{display:none!important}}
 .quiz-question+.quiz-question{border-top:1px solid #20201e33}.quiz-question legend{font-weight:600;font-size:15px;max-width:100%}
 .quiz-options{display:grid;gap:8px;margin-top:12px}.quiz-options button{text-align:left;font-size:14px;line-height:1.5;overflow-wrap:anywhere;padding:9px 12px}
 .quiz-options button[aria-pressed=true]{border-color:var(--accent);border-width:2px;font-weight:600}.quiz-options button:disabled{opacity:.8}

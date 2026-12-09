@@ -15,6 +15,8 @@ import {ArticleShare,CompletionShare} from './ArticleShare';
 import {streak} from '../lib/reader/learning';
 import {AccountSync} from './AccountSync';
 import {SiteFooter} from './SiteFooter';
+import {nextPublicationDate,nextPublicationAfter} from '../config/publication-cadence.mjs';
+import {ArticleTranslation} from './ArticleTranslation';
 import {PdfDownloads} from './PdfDownloads';
 
 export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scope:string;currentDate:string;storyId?:string}){
@@ -22,6 +24,7 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
   const {profile,read,toggle,reset,canPersist,learning,completionAt}=progress;
   const quizzes=useReadingQuizzes(issue),speech=useArticleSpeech(issue.issueDate+':'+issue.edition+':'+(storyId??'')+':'+profile);
   const conf=editions[issue.edition],count=issue.articles.length,cn=count===4?'四':'八';
+  const planned=nextPublicationDate(currentDate),nextDate=planned<=issue.issueDate?nextPublicationAfter(issue.issueDate):planned;
   const firstUnread=issue.articles.find(a=>!read.includes(a.storyId));
   const continueHref=firstUnread?(storyId?`/issues/${issue.issueDate}?edition=${issue.edition}`:'')+'#story-'+encodeURIComponent(firstUnread.storyId):undefined;
   useEffect(()=>{
@@ -39,11 +42,11 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <div className="utility"><Link href="/" className="brand-home" aria-label="Daily Digest by DayDay 首頁"><BrandLogo/></Link>
       <nav aria-label="讀者導覽"><Link href="/issues">出刊日曆</Link><Link href="/account">{scope.startsWith('account:')?'我的帳號':'閱讀紀錄'}</Link><Link href="/about">關於</Link></nav>
     </div>
-    <header className="masthead"><div className="masthead-top"><span>THE WORLD, A LITTLE EVERY DAY.</span><span>{issue.isDemo?'SAMPLE ISSUE':issue.reviewCopy?'PREVIEW EDITION':'DAILY EDITION'}</span></div>
+    <header className="masthead"><div className="masthead-top"><span>THE WORLD, A LITTLE EVERY DAY.</span><span>{issue.isDemo?'SAMPLE ISSUE':issue.reviewCopy?'PREVIEW EDITION':'TRIAL EDITION'}</span></div>
       <h1>{issue.edition==='senior'?'DAILY DIGEST':<span className="masthead-wordmark">DAILY DIGEST</span>}</h1>
-      <div className="dateline"><span>{issue.issueDate} · TAIPEI</span><span>{count===4?'Four':'Eight'} stories. Every day. Your level.</span><span>EDITION / {conf.name.toUpperCase()}</span></div>
+      <div className="dateline"><span>{issue.issueDate} · TAIPEI</span><span>{count===4?'Four':'Eight'} stories. Every three days. Your level.</span><span>EDITION / {conf.name.toUpperCase()}</span></div>
     </header>
-    {issue.isDemo?<div className="notice"><b>虛構樣刊</b> 故事為虛構內容。</div>:issue.reviewCopy?<div className="notice"><b>試閱刊</b> 本期尚未正式發布。</div>:issue.issueDate!==currentDate?<div className="notice"><b>今日版尚未更新</b> 目前閱讀 {issue.issueDate} 已發布期刊。</div>:null}
+    {issue.isDemo?<div className="notice"><b>虛構樣刊</b> 故事為虛構內容。</div>:issue.reviewCopy?<div className="notice"><b>試閱刊</b> 本期尚未正式發布。</div>:<div className="notice"><b>試營業 · 每三天一期</b><span>本期 {issue.issueDate} · 下一期預計 {nextDate} 中午 12:00（台北時間）</span></div>}
     <section className="reading-tools" aria-label="閱讀設定"><div className="edition-picker">{editionKeys.map(e=><button key={e} aria-pressed={issue.edition===e} onClick={()=>changeEdition(e)}><span>{editions[e].label}</span><small>{e===issue.edition?issue.targetCefr:editions[e].cefr}</small></button>)}</div>
       <PdfDownloads date={issue.issueDate} edition={issue.edition} preview={!!issue.reviewCopy||issue.isDemo}/>
     </section>
@@ -54,6 +57,7 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     {storyId&&<Link className="back" href={'/issues/'+issue.issueDate+'?edition='+issue.edition}>← 返回本期{cn}則</Link>}
     <section className={storyId?'story-detail':'article-grid'}>{issue.articles.filter(a=>!storyId||a.storyId===storyId).map((a,index)=><article className="article" id={'story-'+a.storyId} key={a.storyId}>
       <ArticleSpeech article={a} speech={speech}/><ArticleContent article={a} issueDate={!issue.reviewCopy&&!issue.isDemo?issue.issueDate:undefined} imagePriority={index===0}/><VocabularySave article={a} cards={learning.cards} onSave={progress.saveWord}/>
+      {!issue.reviewCopy&&!issue.isDemo&&<ArticleTranslation key={issue.issueDate+':'+issue.revision+':'+issue.edition+':'+a.storyId} date={issue.issueDate} edition={issue.edition} storyId={a.storyId}/>}
       {quizzes[a.storyId]&&<ReadingQuiz quiz={quizzes[a.storyId]} scope={scope} profile={profile} date={issue.issueDate} storyId={a.storyId} edition={issue.edition}/>}
       {!issue.reviewCopy&&!issue.isDemo&&<ArticleShare key={issue.edition+':'+a.storyId} article={a} date={issue.issueDate} edition={issue.edition}/>}
       <div className="article-actions"><Link href={'/issues/'+issue.issueDate+'/stories/'+a.storyId+'?edition='+issue.edition}>放大閱讀 <ArrowUpRight size={14}/></Link><button aria-pressed={read.includes(a.storyId)} onClick={()=>toggle(a.storyId)}>{read.includes(a.storyId)?<><Check size={15}/> 已讀完</>:'讀完了 ○'}</button></div>

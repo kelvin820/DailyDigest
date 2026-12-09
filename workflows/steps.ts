@@ -15,6 +15,7 @@ import {nextQuizRepair} from '../lib/editorial/quiz-repair';
 import {retryTransientWebJob,transientModelError} from '../lib/editorial/usage-recovery';
 import {prepareStoryTasks,collectStoryTasks} from '../lib/editorial/story-tasks';
 import {hash} from '../lib/pipeline/state.mjs';
+import {isPublicationDate} from '../config/publication-cadence.mjs';
 export async function collectStoriesStep(id:string){'use step';return collectStoryTasks(documentStore(),id);}
 collectStoriesStep.maxRetries=0;
 export async function repairDailyQuizzesStep(id:string){
@@ -35,6 +36,7 @@ export async function recordDailyFailureStep(date:string,code:string){'use step'
 export async function advanceEditionStep(id:string){
  'use step';
  const store=documentStore();let job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
+ if(!job.campaignId&&job.input.kind==='news'&&job.input.autoSelect&&!isPublicationDate(job.issueDate))return {status:'needs_attention' as const,error:'PUBLICATION_NOT_SCHEDULED',waitUntil:undefined,storyTasks:undefined as string[]|undefined};
  if(job.status==='needs_attention'&&transientModelError(job.error))job=await retryTransientWebJob(store,id);
  if(job.status==='needs_attention'&&job.error==='GENERATION_PROMPTS_CHANGED')job=await retryPromptSnapshot(store,id);
  if(job.status==='needs_attention'&&job.error?.startsWith('NEEDS_REVIEW:'))job=await retryAutomaticNewsStory(store,id);

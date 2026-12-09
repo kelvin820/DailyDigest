@@ -27,6 +27,7 @@ import {questionSchema,quizSlot,quizWritingPrompt,quizReviewPrompt} from '../lea
 import {makeQuiz,validQuiz} from '../learning/quiz-server';
 import {GoogleProvider,GOOGLE_TEXT_MODELS} from '../providers/google';
 import {taipeiDate} from '../content/metrics';
+import {isPublicationDate,nextPublicationDate} from '../../config/publication-cadence.mjs';
 import {repairModelQuiz} from './quiz-repair';
 
 export const jobKey=(id:string)=>WEB_PREFIX+'job:'+z.uuid().parse(id);
@@ -56,7 +57,7 @@ export async function createWebJob(store:DocumentStore,id:string,raw:unknown){
   if(!round||round.status!=='ready'||round.issueDate!==input.issueDate||input.sourceIds.some(id=>!round.candidates.some(c=>c.id===id)))throw Error('INVALID_NEWS_SELECTION');
   issueDate=round.issueDate;facts=[];
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  if(issueDate>today)throw Error('FUTURE_ISSUE_DATE');
+  if(issueDate>today&&(!isPublicationDate(issueDate)||issueDate>nextPublicationDate(today)))throw Error('FUTURE_ISSUE_DATE');
  }else{
   const request=input.request;
   if(request.base.kind==='benchmark'&&z.uuid().safeParse(request.base.id).success){
