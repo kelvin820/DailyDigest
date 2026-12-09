@@ -45,6 +45,6 @@ export type WebJob={version:number;id:string;createdAt:string;updatedAt:string;i
  storyTaskCollection?:string;
  modelAttempts?:{key:string;purpose:string;provider:string;startedAt:string;endedAt?:string;status:'running'|'success'|'failed';responses?:number;error?:string}[];
 };
-export type WebRelease={version:number;jobId:string;fingerprint:string;issueDate:string;createdAt:string;releasedAt:string;approvalMethod:'web_manual'|'scheduled_auto';editions:EditionView[];pdfs:WebPdf[];learningVersion?:'quiz-v1';quizzes?:Record<string,LearningQuiz>};
+export type WebRelease={pdfStatus?:'pending'|'ready'|'failed';pdfError?:string|null;version:number;jobId:string;fingerprint:string;issueDate:string;createdAt:string;releasedAt:string;approvalMethod:'web_manual'|'scheduled_auto';editions:EditionView[];pdfs:WebPdf[];learningVersion?:'quiz-v1';quizzes?:Record<string,LearningQuiz>};
 
 export type WebJobReview=Pick<WebJob,'id'|'issueDate'|'status'|'usage'|'pdfs'|'error'|'events'|'editions'|'reviews'|'activeStep'|'lease'|'execution'|'imageStates'|'imageErrors'|'learningVersion'|'quizzes'|'quizRequest'|'quizLockedAt'>;

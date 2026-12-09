@@ -15,7 +15,7 @@ export async function GET(req:Request){try{
  const release=await store.get<WebRelease>(releaseKey(job.issueDate),['jobId','pdfs']);if(release?.jobId!==id)await requireEditor();
  if(release?.jobId===id){try{await requireIssueAccess(job.issueDate);}catch(error){try{await requireEditor();}catch{return apiError(error);}}}
  const edition=editionOf(url.searchParams.get('edition')),mode=url.searchParams.get('mode')==='ink'?'ink':'color';
- const file=(release?.jobId===id?release.pdfs:job.pdfs).find(f=>f.edition===edition&&f.mode===mode);if(!file)throw Error('NOT_FOUND');
+ const file=(release?.jobId===id?release.pdfs:job.pdfs).find(f=>f.edition===edition&&f.mode===mode);if(!file){if(release?.jobId===id)return Response.json({error:'PDF_PREPARING',message:'文章已發布；PDF 尚未完成，請先閱讀線上文章。'},{status:503,headers:{'Retry-After':'60','Cache-Control':'no-store'}});throw Error('NOT_FOUND');}
  const {data,error}=await serviceDatabase().storage.from('issue-files').createSignedUrl(file.path,60);if(error||!data)throw Error('PDF_STORAGE_FAILED');
  return new Response(null,{status:303,headers:{Location:data.signedUrl,'Cache-Control':'private, no-store'}});
 }catch(e){return webError(e);}}

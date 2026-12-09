@@ -2,7 +2,7 @@
 import {useEffect} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
-import {ArrowDownToLine,ArrowUpRight,Check,BookOpen} from 'lucide-react';
+import {ArrowUpRight,Check,BookOpen} from 'lucide-react';
 import {editions,editionKeys,type Edition} from '../config/editions';
 import type {EditionView} from '../lib/schemas/edition';
 import {useReadingProgress,useDeviceDay,readSetting,writeSetting} from '../lib/reader/storage';
@@ -15,6 +15,7 @@ import {ArticleShare,CompletionShare} from './ArticleShare';
 import {streak} from '../lib/reader/learning';
 import {AccountSync} from './AccountSync';
 import {SiteFooter} from './SiteFooter';
+import {PdfDownloads} from './PdfDownloads';
 
 export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scope:string;currentDate:string;storyId?:string}){
   const router=useRouter(),progress=useReadingProgress(issue,scope),today=useDeviceDay();
@@ -44,7 +45,7 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     </header>
     {issue.isDemo?<div className="notice"><b>虛構樣刊</b> 故事為虛構內容。</div>:issue.reviewCopy?<div className="notice"><b>試閱刊</b> 本期尚未正式發布。</div>:issue.issueDate!==currentDate?<div className="notice"><b>今日版尚未更新</b> 目前閱讀 {issue.issueDate} 已發布期刊。</div>:null}
     <section className="reading-tools" aria-label="閱讀設定"><div className="edition-picker">{editionKeys.map(e=><button key={e} aria-pressed={issue.edition===e} onClick={()=>changeEdition(e)}><span>{editions[e].label}</span><small>{e===issue.edition?issue.targetCefr:editions[e].cefr}</small></button>)}</div>
-      <div className="downloads"><a className="print-current" href={'/api/issues/'+issue.issueDate+'/pdf?edition='+issue.edition+'&mode=color'}><ArrowDownToLine size={16}/> 列印本期 · 彩色 PDF</a><a href={'/api/issues/'+issue.issueDate+'/pdf?edition='+issue.edition+'&mode=ink'}>省墨版 ↗</a></div>
+      <PdfDownloads date={issue.issueDate} edition={issue.edition} preview={!!issue.reviewCopy||issue.isDemo}/>
     </section>
     <AccountSync scope={scope} view={issue.reviewCopy||issue.isDemo?undefined:{issueDate:issue.issueDate,edition:issue.edition,storyId:storyId??null}}/>
     <div className="progress-row"><span>{scope.startsWith('account:')?'帳號讀者':'本機讀者'}</span><span><BookOpen size={15}/> 已讀 {read.length} / {count}</span><progress max={count} value={read.length} aria-label="已讀篇數"/><button onClick={reset}>重置</button></div>
