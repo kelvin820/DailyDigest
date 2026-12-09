@@ -1,4 +1,12 @@
+# Trial update — 2026-12-09
+
+Owner-authorized trial cadence is every three days, next December 11 at noon Taipei, then December 14 and 17. The reader adds an initially collapsed Traditional Chinese translation between vocabulary and quiz, generated only on first request and cached by source text. Existing private Google/owner controls and deferred public signup/payment remain. See [implementation, release evidence and pending acceptance](TRIAL_CADENCE_TRANSLATION.md); this supersedes historical daily-publication wording below.
+
 # Public reader experience — 2026-12-07
+
+## Reader image latency release — 2026-12-08
+
+Source `be11821` is live at https://dailydigest.win on READY `dpl_G5EGqqBzdXK3DQaETUjq2ymr6B66`. Public reader images now use the cached approved release for authorization, removing private asset/job lookups; lead-image priority, native lazy loading and responsive intrinsic sizing were added. Private preview/print paths and source image bytes are retained. 231 unit tests, scoped lint, production build, isolated HTTP/security checks and desktop/mobile browser checks passed. On the same four production images, MISS TTFB median was 2.52 s on the legacy path vs 1.16 s on the new one; HIT median was 0.053 s. This small sample is not a global or whole-page LCP guarantee. Existing PDF hash is unchanged; the final 15-minute error query returned zero records. See [image loading evidence](IMAGE_LOADING.md).
 
 ## Custom domain release — 2026-12-08
 

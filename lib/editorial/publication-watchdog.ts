@@ -3,14 +3,16 @@ import {jobKey,releaseKey,retryAutomaticNewsStory,canPublishWebJob} from './web-
 import {retryTransientWebJob,transientModelError} from './usage-recovery';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import type {WebJob,WebRelease} from './web-types';
+import {isPublicationDate,preparationLeadDays} from '../../config/publication-cadence.mjs';
 export type PublicationHealth={version:number;date:string;checkedAt:string;status:'disabled'|'not_due'|'published'|'running'|'recovering'|'blocked'|'missed_deadline';reason?:string;attempts:number;optionalQuizRecovery?:boolean;articleFirstRecovery?:boolean};
 export const publicationHealthKey=(date:string)=>WEB_PREFIX+'publication-health:'+date;
 export async function inspectPublication(store:DocumentStore,date:string,services:{now?:number;runStatus:(id:string)=>Promise<string>;start:(date:string)=>Promise<string>;startPdfs?:(id:string,fingerprint:string)=>Promise<string>}){
  const now=services.now??Date.now(),settings=await getNewsSettings(store),[plan,release,prior]=await Promise.all([store.get<NewsPlan>(newsPlanKey(date)),store.get<WebRelease>(releaseKey(date)),store.get<PublicationHealth>(publicationHealthKey(date))]);
- const times=scheduleTimes(date,settings.publishTime,settings.selectionTime),prepare=Date.parse(times.prepareAt),deadline=Date.parse(times.publishAt);
+ const times=scheduleTimes(date,settings.publishTime,settings.selectionTime),prepare=Date.parse(times.prepareAt)-preparationLeadDays(date)*86400000,deadline=Date.parse(times.publishAt);
  const finish=async(status:PublicationHealth['status'],reason?:string,attempts=prior?.attempts??0)=>changeDocument<PublicationHealth>(store,publicationHealthKey(date),()=>({version:0,date,checkedAt:new Date(now).toISOString(),status,attempts}),p=>{p.checkedAt=new Date(now).toISOString();p.status=status;p.attempts=attempts;p.reason=reason;});
  if(!settings.autoEnabled)return finish('disabled');
  if(release){if(release.pdfStatus==='pending'&&services.startPdfs)try{await services.startPdfs(release.jobId,release.fingerprint);}catch{console.warn('published_pdf_start_deferred');}return finish('published');}
+ if(!isPublicationDate(date))return finish('not_due','NOT_A_PUBLICATION_DAY');
  if(now<prepare)return finish('not_due');
  let job=plan?.jobId?await store.get<WebJob>(jobKey(plan.jobId)):null;
  let status='none';if(plan?.runId){try{status=await services.runStatus(plan.runId);}catch{return finish(now>=deadline?'missed_deadline':'blocked','WORKFLOW_STATUS_UNAVAILABLE');}}

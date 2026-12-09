@@ -5,6 +5,7 @@ import {inspectPublication} from '../../../../lib/editorial/publication-watchdog
 import {taipeiDate} from '../../../../lib/content/metrics';
 import {getRun} from 'workflow/api';
 import {json} from '../../../../lib/api';
+import {nextPublicationDate} from '../../../../config/publication-cadence.mjs';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=60;
@@ -12,7 +13,7 @@ export async function GET(req:Request){
  const key=process.env.CRON_SECRET?.trim();if(!key||!equalSecret(req.headers.get('authorization')||'','Bearer '+key))return json({error:'UNAUTHORIZED'},401);
  try{const store=documentStore(),today=taipeiDate();const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',hour:'2-digit',hourCycle:'h23'}).format(new Date()));
  if(hour>=8&&hour<22)try{await startStockPreparation(today,Math.floor(hour/4));}catch{console.warn('story_stock_start_deferred');}
- const health=await inspectPublication(store,taipeiDate(),{runStatus:async id=>getRun(id).status,start:date=>startDaily(store,date),startPdfs:(id,fingerprint)=>startPublishedPdfs(store,id,fingerprint)});
+ const health=await inspectPublication(store,nextPublicationDate(today),{runStatus:async id=>getRun(id).status,start:date=>startDaily(store,date),startPdfs:(id,fingerprint)=>startPublishedPdfs(store,id,fingerprint)});
   if(['blocked','missed_deadline'].includes(health.status))console.error('daily_publication_health',{date:health.date,status:health.status,reason:health.reason});
   return json({date:health.date,status:health.status,reason:health.reason,attempts:health.attempts});
  }catch(e){if(e instanceof Error&&e.message==='WATCHDOG_ALREADY_RECOVERING')return json({status:'recovering'});throw e;}

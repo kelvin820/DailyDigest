@@ -1,6 +1,7 @@
 // Real browser, Next.js, Workflow durable runtime and PDF engine. External
 // RSS, models and Supabase are deterministic synthetic services, never real keys.
 import assert from 'node:assert/strict';
+import {nextPublicationDate} from '../config/publication-cadence.mjs';
 import {createServer} from 'node:http';
 import {editorOwnerEnvironment,editorOwnerCookie,serveEditorOwnerAuth} from './helpers/editor-owner-fixture.mjs';
 import {spawn} from 'node:child_process';
@@ -20,7 +21,7 @@ if(process.env.DD_QA_CLOUD==='1'){
  const {default:serverChromium}=await import('@sparticuz/chromium');
  process.env.DD_CHROME=await serverChromium.executablePath();
 }
-const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const today=nextPublicationDate(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
 const rows=new Map(),files=new Map(),counts={select:0,facts:0,write:0,review:0,images:0,rateLimits:0,networkFailures:0,quiz:0},errors=[];let app,browser,logs='',pdfUploadRejectedOnce=false,finalPdfRejectedOnce=false;
 await mkdir('output/news-workflow',{recursive:true});await mkdir('.runtime',{recursive:true});
 const fixtureImage=await sharp({create:{width:640,height:420,channels:3,background:'#f3e3c2'}}).composite([{input:Buffer.from('<svg width="640" height="420"><circle cx="200" cy="180" r="120" fill="#648f75"/><path d="M0 300L640 170V420H0Z" fill="#8aa7bd"/></svg>')}]).png().toBuffer();
@@ -52,7 +53,7 @@ const preload=resolve('.runtime/news-model-preload.mjs');
 await writeFile(preload,`
 import {fixtureQuestions} from '../tests/helpers/quizzes.mjs';
 import https from 'node:https';import dns from 'node:dns/promises';import {syncBuiltinESMExports} from 'node:module';import{EventEmitter}from'node:events';import{Readable}from'node:stream';
-const OriginalDate=Date,clockOffset=${Date.parse(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T14:00:00+08:00')-Date.now()};function TestDate(...args){if(!new.target)return new OriginalDate(OriginalDate.now()+clockOffset).toString();return args.length?new OriginalDate(...args):new OriginalDate(OriginalDate.now()+clockOffset);}TestDate.prototype=OriginalDate.prototype;TestDate.now=()=>OriginalDate.now()+clockOffset;TestDate.parse=OriginalDate.parse;TestDate.UTC=OriginalDate.UTC;globalThis.Date=TestDate;
+const OriginalDate=Date,clockOffset=${Date.parse(today+'T14:00:00+08:00')-Date.now()};function TestDate(...args){if(!new.target)return new OriginalDate(OriginalDate.now()+clockOffset).toString();return args.length?new OriginalDate(...args):new OriginalDate(OriginalDate.now()+clockOffset);}TestDate.prototype=OriginalDate.prototype;TestDate.now=()=>OriginalDate.now()+clockOffset;TestDate.parse=OriginalDate.parse;TestDate.UTC=OriginalDate.UTC;globalThis.Date=TestDate;
 const base=${JSON.stringify(base)},image=${JSON.stringify(fixtureImage.toString('base64'))},sheet=${JSON.stringify(fixtureSheet.toString('base64'))},hosts=['feeds.bbci.co.uk','www.bbc.com','www.bbc.co.uk','www.theguardian.com','www.smithsonianmag.com','globalvoices.org','www.snexplores.org','www.sciencenews.org','news.mongabay.com','feeds.feedburner.com','focustaiwan.tw','www.focustaiwan.tw'];
 const oldLookup=dns.lookup,oldRequest=https.request,realFetch=globalThis.fetch;
 let rateLimitRejected=false,networkRejected=false,rejectedStory;

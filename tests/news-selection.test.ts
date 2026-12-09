@@ -1,3 +1,4 @@
+import {isPublicationDate} from '../config/publication-cadence.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
@@ -17,9 +18,9 @@ class Memory implements DocumentStore{
  async compare<T extends {version:number}>(k:string,n:number,v:T){if((this.rows.get(k) as T)?.version!==n)return false;this.rows.set(k,structuredClone(v));return true;}
  async list<T>(p:string){return [...this.rows].filter(([k])=>k.startsWith(p)).map(([,v])=>structuredClone(v) as T);}
 }
-const date=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const date=()=>{let d=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());while(!isPublicationDate(d))d=new Date(Date.parse(d+'T00:00:00Z')-86400000).toISOString().slice(0,10);return d;};
 const quote='Researchers observed animals using simple tools to open food containers during several weeks of careful field observations.';
-const candidates=(n=12):NewsCandidate[]=>Array.from({length:n},(_,i)=>({id:'c'+String(i).padStart(40,'0'),sourceId:newsSources[i%4].id,publisher:['BBC','The Guardian','Smithsonian Magazine','Global Voices'][i%4],url:'https://www.bbc.com/news/test-'+i,title:'Source headline '+i,excerpt:'A short RSS summary only.',publishedAt:new Date(Date.now()-3600000).toISOString(),category:['world','science','culture','technology'][i%4] as NewsCandidate['category']}));
+const candidates=(n=12):NewsCandidate[]=>Array.from({length:n},(_,i)=>({id:'c'+String(i).padStart(40,'0'),sourceId:newsSources[i%4].id,publisher:['BBC','The Guardian','Smithsonian Magazine','Global Voices'][i%4],url:'https://www.bbc.com/news/test-'+i,title:'Source headline '+i,excerpt:'A short RSS summary only.',publishedAt:new Date(Date.parse(date()+'T04:00:00Z')-3600000).toISOString(),category:['world','science','culture','technology'][i%4] as NewsCandidate['category']}));
 const assessment=(c:NewsCandidate,i:number):StoryAssessment=>({id:c.id,titleZh:'具體的故事 '+i,summaryZh:'研究員觀察動物使用工具。',hookZh:'動物會使用簡單工具打開食物容器。',takeawayZh:'認識動物使用工具的行為。',evidenceQuote:quote,category:c.category,eventKey:'event-'+c.id,roles:[['current','discovery','life'][i%3] as 'current'],ratings:{surprise:4,relevance:4,importance:4,story:4},suitable:true});
 const read=async(c:NewsCandidate):Promise<NewsArticle>=>({text:quote+'\nA second source paragraph with further details.',url:c.url,source:newsSources[0],readAt:new Date().toISOString()});
 function provider(items:NewsCandidate[],map=(s:StoryAssessment)=>s){
@@ -157,7 +158,7 @@ test('legacy failed rounds never guess missing source URLs from matching headlin
 });
 
 test('explicit verification keeps paid usage separate from an exhausted live publication budget',async t=>{
- const store=new Memory(),items=candidates(8),liveKey='dayday:web:v1:usage:'+date();
+ const store=new Memory(),items=candidates(8),liveKey='dayday:web:v1:usage:'+new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const live={version:1,calls:0,tokens:200000,spent:0,reservations:[]};store.rows.set(liveKey,live);
  const oldKey=process.env.LLM_API_KEY,oldLimit=process.env.MAX_MODEL_TOKENS;
  process.env.LLM_API_KEY='synthetic-test-only';process.env.MAX_MODEL_TOKENS='200000';let calls=0;

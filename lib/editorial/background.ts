@@ -6,6 +6,7 @@ import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import {newsPlanKey,emptyNewsPlan,type NewsPlan} from './news-config';
 import {weeklyVocabularyWorkflow} from '../../workflows/weekly-vocabulary';
 import {sundayOnDate} from '../reader/weekly-vocabulary';
+import {isPublicationDate} from '../../config/publication-cadence.mjs';
 export async function startWeeklyVocabulary(store:DocumentStore,date:string,attempt=0){
  if(!sundayOnDate(date))return null;
  let runId:string;try{runId=(await start(weeklyVocabularyWorkflow,[date],{experimental_hook:{token:'dayday:weekly-vocabulary:v1:'+date+(attempt?':retry:'+attempt:''),experimental_minRetention:'7 days'}})).runId;}
@@ -18,6 +19,7 @@ export async function startEdition(store:DocumentStore,id:string,attempt=0){
  await changeDocument<{version:number;runId:string}>(store,WEB_PREFIX+'workflow:job:'+id,()=>({version:0,runId}),v=>{v.runId=runId;});return runId;
 }
 export async function startDaily(store:DocumentStore,date:string){
+ if(!isPublicationDate(date))throw Error('PUBLICATION_NOT_SCHEDULED');
  const plan=await store.get<NewsPlan>(newsPlanKey(date)),attempt=plan?.workflowAttempt||0;
  let runId:string;try{runId=(await start(dailyEditionWorkflow,[date],{experimental_hook:{token:'dayday:daily:noon-ai-v6:'+date+(attempt?':recovery:'+attempt:''),experimental_minRetention:'7 days'}})).runId;}
  catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
