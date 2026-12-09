@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {promptExecutionHash} from '../lib/editorial/prompt-snapshot';
+import {nextPublicationAfter} from '../config/publication-cadence.mjs';
+import {prepareScheduledJob} from '../lib/editorial/news-schedule';
 import {publicationCatalog} from '../lib/publications/catalog';
 import {claimPreparedStories,prepareStockStory,finishStockStory,type StoryStock} from '../lib/editorial/story-stock';
 import {WEB_PREFIX,type DocumentStore} from '../lib/editorial/web-store';
@@ -39,6 +41,10 @@ test('stock targets stop research when full; a corrupt prepared story cannot ent
  assert.deepEqual(await prepareStockStory(store,date(),Date.now(),{refresh:async()=>{throw Error('No research allowed');}}),{skip:'stock_full'});
  const bad=stock(0);bad.material!.fact.claims[0].text+=' changed';store.rows.clear();store.rows.set(WEB_PREFIX+'story-stock:stock-0',bad);
  for(let i=1;i<4;i++)store.rows.set(WEB_PREFIX+'story-stock:stock-'+i,stock(i));assert.equal(await claimPreparedStories(store,date()),undefined);
+});
+test('an upcoming issue waits for stock without starting another research or generation round',async()=>{
+ const store=new Memory(),upcoming=nextPublicationAfter(date()),result=await prepareScheduledJob(store,upcoming,{waitForStock:true,refresh:async()=>{throw Error('No model research before the fallback window');}});
+ assert.ok('waitingForStock' in result&&result.waitingForStock);assert.equal((await store.list<WebJob>(WEB_PREFIX+'job:')).length,0);
 });
 test('one stock story runs at a time; work is spaced and a failed candidate is not automatically purchased again',async()=>{
  const prior=process.env.LLM_API_KEY;process.env.LLM_API_KEY='test-no-network';

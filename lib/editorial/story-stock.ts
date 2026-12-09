@@ -21,6 +21,7 @@ const current=(row:StoryStock,now:number)=>row.status==='ready'&&!!row.material&
 
 function materialFromJob(job:WebJob,storyId:string):Material{
  const fact=job.facts.find(f=>f.story_id===storyId);if(!fact)throw Error('STOCK_FACT_MISSING');
+ if(fact.sensitivity!=='low')throw Error('STOCK_REQUIRES_EDITOR');
  const versions=Object.fromEntries(editionKeys.map(edition=>{
   const checkpoint=job.checkpoints[`${storyId}:${edition}:accepted:0`];
   const cached=checkpoint?.output as {article?:unknown;review?:unknown}|undefined;
@@ -42,6 +43,7 @@ async function saveUnpublishedStock(store:DocumentStore,date:string){
   const plan=await store.get<NewsPlan>(newsPlanKey(day));if(!plan?.jobId||await store.get(releaseKey(day)))continue;
   const job=await store.get<WebJob>(jobKey(plan.jobId));if(!job||!canPublishWebJob(job))continue;
   for(const fact of job.facts){
+   if(fact.sensitivity!=='low')continue;
    const candidate=job.intakeCandidates?.find(c=>'news-'+c.id.slice(0,24)===fact.story_id);if(!candidate)continue;
    const id=hash({sourceJob:job.id,storyId:fact.story_id});if(await store.get(key(id)))continue;
    const material=materialFromJob(job,fact.story_id),at=new Date().toISOString();

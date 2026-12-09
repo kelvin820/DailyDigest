@@ -50,7 +50,9 @@ export async function dailyEditionWorkflow(date:string){
   // Publish the verified paper immediately; unfinished exercises stay private.
   // Render the final, non-preview PDFs before the publication deadline.
   const publication=await publicationStep(selected.id);
-  await sleep(new Date(plan.publishAt));
+  // The configured time is the deadline. Leave one minute for workflow and DB
+  // dispatch so a ready issue is visible by noon, rather than starting then.
+  await sleep(new Date(Date.parse(plan.publishAt)-60000));
   await publishDailyStep(selected.id,publication);return {status:'published',id:selected.id};
  }catch(error){await recordDailyFailureStep(date,error instanceof Error?error.message:'DAILY_PUBLICATION_FAILED');throw error;}
 }

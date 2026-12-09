@@ -1,4 +1,4 @@
-import {start} from 'workflow/api';
+import {start,getRun} from 'workflow/api';
 import {HookConflictError} from 'workflow/errors';
 import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manualPublicationWorkflow,publishedPdfWorkflow,stockStoryWorkflow} from '../../workflows/edition';
 import {campaignKey,type BackfillCampaign} from './backfill';
@@ -42,13 +42,15 @@ export async function startManualPublication(store:DocumentStore,id:string,finge
  }catch(error){await failPublication(store,id,fingerprint,error);throw error;}
 }
 
-export async function startPublishedPdfs(store:DocumentStore,id:string,fingerprint:string){
+export async function startPublishedPdfs(store:DocumentStore,id:string,fingerprint:string,retry=false){
  const key=WEB_PREFIX+'workflow:published-pdfs:'+id+':'+fingerprint;
- const prior=await store.get<{version:number;runId:string}>(key);if(prior)return prior.runId;
- const token='dayday:published-pdfs:v1:'+id+':'+fingerprint;
+ const prior=await store.get<{version:number;runId:string;attempt?:number}>(key);if(prior&&!retry)return prior.runId;
+ if(prior){const status=await getRun(prior.runId).status;if(['running','pending'].includes(status))return prior.runId;}
+ const attempt=(prior?.attempt??(prior?1:0))+1;if(attempt>3)throw Error('PDF_RETRY_LIMIT');
+ const token='dayday:published-pdfs:v1:'+id+':'+fingerprint+(attempt>1?':retry:'+attempt:'');
  let runId:string;try{runId=(await start(publishedPdfWorkflow,[id,fingerprint],{experimental_hook:{token,experimental_minRetention:'7 days'}})).runId;}
  catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
- await store.create(key,{version:1,runId});return runId;
+ await changeDocument<{version:number;runId:string;attempt?:number}>(store,key,()=>({version:0,runId}),v=>{v.runId=runId;v.attempt=attempt;});return runId;
 }
 
 export async function startStockPreparation(date:string,slot:number){
