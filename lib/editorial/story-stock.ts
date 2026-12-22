@@ -11,10 +11,11 @@ import {newsPlanKey,newsRoundKey,getNewsSettings,type NewsPlan,type NewsRound,ty
 import {refreshNewsRound} from './news';
 import {selectStoryMix} from './news-selection';
 import type {WebJob,WebFact} from './web-types';
+import {textConfiguration,textModel} from '../providers/routed-text';
 
 type Material={fact:WebFact;versions:Record<Edition,{article:ArticleView;review:ReturnType<typeof reviewSchema.parse>}>};
 export type StoryStock={version:number;id:string;candidate:NewsCandidate;rejectedCandidateIds?:string[];jobId:string;storyId?:string;status:'preparing'|'ready'|'failed';createdAt:string;preparedAt?:string;claimedFor?:string;material?:Material;materialHash?:string;error?:string};
-type StockControl={version:number;lastStartedAt?:number;activeId?:string;roundDate?:string;roundId?:string;roundAttemptDate?:string};
+type StockControl={version:number;lastStartedAt?:number;activeId?:string;roundDate?:string;roundId?:string;roundAttemptDate?:string;textRoute?:string};
 const prefix=WEB_PREFIX+'story-stock:',controlKey=WEB_PREFIX+'story-stock-control';
 const key=(id:string)=>prefix+id;
 const current=(row:StoryStock,now:number)=>row.status==='ready'&&!!row.material&&row.materialHash===hash(row.material)&&Date.parse(row.preparedAt??row.createdAt)>now-7*86400000;
@@ -56,6 +57,8 @@ export async function prepareStockStory(store:DocumentStore,date:string,now=Date
  const settings=await getNewsSettings(store);if(!settings.autoEnabled)return {skip:'disabled'};
  await saveUnpublishedStock(store,date);
  const rows=await store.list<StoryStock>(prefix),control=await store.get<StockControl>(controlKey);
+ const primary=textConfiguration().primary,textRoute=hash({primary,writer:textModel('write'),selector:textModel('select')});
+ const routeChanged=(value:StockControl)=>value.textRoute!==textRoute&&(!!value.textRoute||primary==='google');
  if(rows.filter(r=>!r.claimedFor&&current(r,now)).length>=8)return {skip:'stock_full'};
  if(control?.activeId){
   const active=await store.get<StoryStock>(key(control.activeId));
@@ -66,14 +69,14 @@ export async function prepareStockStory(store:DocumentStore,date:string,now=Date
    await changeDocument<StoryStock>(store,key(active.id),()=>active,r=>{r.status='failed';r.error=job?.error??'STOCK_PROGRESS_STALE';});
   }
  }
- if(control?.lastStartedAt&&now-control.lastStartedAt<3*3600000)return {skip:'spacing'};
+ if(control?.lastStartedAt&&now-control.lastStartedAt<3*3600000&&!routeChanged(control))return {skip:'spacing'};
  await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{
-  if(c.lastStartedAt&&now-c.lastStartedAt<3*3600000)throw Error('STOCK_ALREADY_CLAIMED');c.lastStartedAt=now;delete c.activeId;
+  if(c.lastStartedAt&&now-c.lastStartedAt<3*3600000&&!routeChanged(c))throw Error('STOCK_ALREADY_CLAIMED');c.lastStartedAt=now;c.textRoute=textRoute;delete c.activeId;
  });
  const plan=await store.get<NewsPlan>(newsPlanKey(date));
  let round=control?.roundDate===date&&control.roundId?await store.get<NewsRound>(newsRoundKey(control.roundId)):plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
  if(!round||round.status!=='ready'||round.issueDate!==date){
-  if(control?.roundAttemptDate===date)return {skip:'research_already_attempted'};
+  if(control?.roundAttemptDate===date&&!routeChanged(control))return {skip:'research_already_attempted'};
   await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{c.roundAttemptDate=date;});
   round=await (services.refresh??refreshNewsRound)(store,date,randomUUID(),{preview:true,maxModelRequests:8});
  }
@@ -90,7 +93,7 @@ export async function prepareStockStory(store:DocumentStore,date:string,now=Date
  if(!candidate)return {skip:'no_unused_story'};
  const ids=[candidate.id,...round.candidates.filter(c=>c.id!==candidate.id).map(c=>c.id)].slice(0,4);if(ids.length!==4)return {skip:'not_enough_sources'};
  const id=randomUUID(),job=await createWebJob(store,id,{kind:'news',issueDate:date,roundId:round.id,sourceIds:ids,direction:settings.direction,imageGeneration:true,autoSelect:true});
- job.storyStock={id,candidateId:candidate.id};job.writingMode='story-batch-v1';job.textProvider='nvidia';await saveJob(store,job);
+ job.storyStock={id,candidateId:candidate.id};job.writingMode='story-batch-v1';job.textProvider=textConfiguration().primary;await saveJob(store,job);
  const stock:StoryStock={version:1,id,jobId:id,candidate,status:'preparing',createdAt:new Date(now).toISOString()};await store.create(key(id),stock);
  await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{c.activeId=id;});return {id};
 }

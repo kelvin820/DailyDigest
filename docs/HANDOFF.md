@@ -1,3 +1,7 @@
+# 2026-12-22 Gemini 主力切換
+
+使用者要求 Gemini 主力、NVIDIA 備援。正式 `GEMINI_API_KEY` 仍存在，已新增 `WEB_TEXT_PROVIDER=google` 與 `GEMINI_MODEL=gemini-3.6-flash` Config；文字路徑統一路由、原預算不提高，NVIDIA 插畫設定及已刊資產保留。257 項測試、lint、型別、建置及雙供應商隔離 HTTP 通過；真實雲端金鑰與部署結果見 [Gemini 主力交接](GEMINI_PRIMARY.md)，不能先宣稱出刊恢復。
+
 # 2026-12-22 停刊修復
 
 最新已刊仍為 12/11，12/14、12/17、12/20 漏刊。正式 Workflow 已確認 12/17／12/20 在 `prepareDailyStep` 遭 NVIDIA `MODEL_HTTP_403` 拒絕；另重現休刊日備稿誤受出刊日限制。已修正備稿門檻、錯誤被當作成功 skip、休刊日漏刊誤報正常及巡檢跳過舊刊；251 項測試、lint、型別及建置通過。發布與未完成的模型授權恢復以 [本次事故交接](INCIDENT_2026-12-22_PUBLICATION.md) 為準；不能宣稱模型 403 已修復或 12/23 已準時。

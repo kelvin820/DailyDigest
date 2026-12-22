@@ -1,5 +1,5 @@
 import {sleep} from 'workflow';
-import {advanceEditionStep,collectStoriesStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,finishManualPublicationStep,failManualPublicationStep,releasedPdfStep,finishReleasedPdfsStep,prepareStockStep,finishStockStep} from './steps';
+import {advanceEditionStep,collectStoriesStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,finishManualPublicationStep,failManualPublicationStep,releasedPdfStep,finishReleasedPdfsStep,prepareStockStep,finishStockStep,probeTextProviderStep,recoverScheduledPublicationStep} from './steps';
 
 export async function publishedPdfWorkflow(id:string,fingerprint:string){
  'use workflow';let error:string|undefined;
@@ -11,6 +11,13 @@ export async function stockStoryWorkflow(date:string){
  'use workflow';const selected=await prepareStockStep(date);if(!('id' in selected)||!selected.id)return selected;
  try{const state=await generateEditionWorkflow(selected.id);await finishStockStep(selected.id,state.status==='needs_review'?undefined:state.error??'STOCK_GENERATION_FAILED');return state;}
  catch(e){await finishStockStep(selected.id,e instanceof Error?e.message:'STOCK_GENERATION_FAILED');return {status:'failed'};}
+}
+
+export async function textProviderProbeWorkflow(id:string){
+ 'use workflow';return probeTextProviderStep(id);
+}
+export async function recoverScheduledPublicationWorkflow(date:string){
+ 'use workflow';return recoverScheduledPublicationStep(date);
 }
 
 export async function generateEditionWorkflow(id:string){

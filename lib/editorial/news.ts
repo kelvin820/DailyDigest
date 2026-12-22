@@ -6,7 +6,8 @@ import {attentionFor} from './news-attention';
 import {verifiedEventDate} from './event-date';
 import {safeFetch} from '../content/safe-fetch.mjs';
 import {canonicalUrl,checkRobots,extractArticle} from '../content/sources.mjs';
-import {NvidiaProvider,DEFAULT_NEMOTRON_MODEL,type TextModelProvider} from '../providers/text';
+import type {TextModelProvider} from '../providers/text';
+import {createTextProvider,textModel} from '../providers/routed-text';
 import {factSchema} from '../schemas/editorial';
 import {webBudget} from './web-budget';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
@@ -92,15 +93,15 @@ export async function refreshNewsRound(store:DocumentStore,date:string,id:string
   round.inputCandidates=available;await save();
   if(available.length<4)throw Error('NEWS_POOL_TOO_SMALL');
   let modelRequests=0;
-  const providerFor=(step:string)=>options.provider??new NvidiaProvider(process.env.LLM_API_KEY?.trim()||'',(()=>{
-   const budget=webBudget(store,'news:'+id+':'+step,async(i,o)=>{round.usage.calls++;round.usage.inputTokens+=i;round.usage.outputTokens+=o;},options.verification?'selection-verification:'+id:options.preview?'selection-preview:'+id:undefined,options.campaignId?{id:options.campaignId,issueDate:date}:undefined);
+  const providerFor=(step:string)=>options.provider??createTextProvider(provider=>{
+   const budget=webBudget(store,'news:'+id+':'+step,async(i,o)=>{round.usage.calls++;round.usage.inputTokens+=i;round.usage.outputTokens+=o;},options.verification?'selection-verification:'+id:options.preview?'selection-preview:'+id:undefined,options.campaignId?{id:options.campaignId,issueDate:date}:undefined,provider);
    return {...budget,reserve:async(i:number,o:number)=>{
     if(options.maxModelRequests!==undefined&&modelRequests>=options.maxModelRequests)throw Error('NEWS_MODEL_REQUEST_LIMIT');
     modelRequests++;return budget.reserve(i,o);
    }};
-  })(),async reply=>{round.invalidReplies=[...(round.invalidReplies??[]),reply].slice(-2);await save();},{maxFormatRepairs:0,responseFormat:'json_schema'});
+  },{onInvalidReply:async reply=>{round.invalidReplies=[...(round.invalidReplies??[]),reply].slice(-2);await save();}});
   const providerIdentity=providerFor('identity').cacheIdentity||'injected-model';
-  const model=process.env.SELECTOR_MODEL||DEFAULT_NEMOTRON_MODEL;
+  const model=textModel('select');
   const runSelection=async<T>(stage:string,schema:z.ZodType<T>,system:string,data:unknown,timeoutMs:number,maxOutputTokens:number,validate:(output:T)=>void=()=>{})=>{
    round.stage=stage;await save();
    const inputHash=hash({contract:'body-mix-v3',schema:z.toJSONSchema(schema),providerIdentity,model,system,data}),key=WEB_PREFIX+'news:selection-cache:'+inputHash;

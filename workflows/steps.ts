@@ -119,3 +119,13 @@ prepareStockStep.maxRetries=0;
 export async function finishStockStep(id:string,error?:string){
  'use step';const result=await (await import('../lib/editorial/story-stock')).finishStockStory(documentStore(),id,error);console.info('story_stock_completed',result);
 }
+
+export async function probeTextProviderStep(id:string){
+ 'use step';return (await import('../lib/editorial/text-probe')).probeTextProvider(documentStore(),id);
+}
+probeTextProviderStep.maxRetries=0;
+export async function recoverScheduledPublicationStep(date:string){
+ 'use step';const {inspectPublication}=await import('../lib/editorial/publication-watchdog'),{getRun}=await import('workflow/api'),{startDaily}=await import('../lib/editorial/background');
+ return inspectPublication(documentStore(),date,{runStatus:async id=>getRun(id).status,start:day=>startDaily(documentStore(),day)});
+}
+recoverScheduledPublicationStep.maxRetries=0;

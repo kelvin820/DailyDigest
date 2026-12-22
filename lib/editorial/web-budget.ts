@@ -12,8 +12,11 @@ export function webBudget(store:DocumentStore,jobId:string,onUsage:(input:number
  return {
   async reserve(input,output){
    const grant=scope?await authorizedBackfill(store,scope.id,scope.issueDate):null;
-   const id=randomUUID(),a=process.env[ratePrefix+'_INPUT_USD_PER_MILLION'],b=process.env[ratePrefix+'_OUTPUT_USD_PER_MILLION'];
+   // Conservative 3.6 Flash rates include the announced 2027 increase. Config
+   // can override them; a missing Google price must not disable the USD cap.
+   const id=randomUUID(),a=process.env[ratePrefix+'_INPUT_USD_PER_MILLION']??(provider==='google'?'1.5':undefined),b=process.env[ratePrefix+'_OUTPUT_USD_PER_MILLION']??(provider==='google'?'7.5':undefined);
    const known=!!a&&!!b&&Number.isFinite(Number(a))&&Number(a)>=0&&Number.isFinite(Number(b))&&Number(b)>=0;
+   if(provider==='google'&&!known)throw Error('GEMINI_PRICING_NOT_CONFIGURED');
    const cost=known?(input*Number(a)+output*Number(b))/1e6:0;
    await changeDocument<DailyUsage>(store,key,()=>({version:0,calls:0,tokens:0,spent:0,reservations:[]}),v=>{
     if(v.reservations.some(r=>r.jobId===jobId&&r.status==='unknown'&&!r.acknowledgedAt))throw Error('USAGE_RECONCILIATION_REQUIRED');
@@ -26,9 +29,9 @@ export function webBudget(store:DocumentStore,jobId:string,onUsage:(input:number
    await changeDocument<DailyUsage>(store,key,()=>{throw Error('MISSING_BUDGET');},v=>{
     const r=v.reservations.find(r=>r.id===ticket);if(!r||r.status!=='reserved')throw Error('INVALID_BUDGET_TICKET');
     v.tokens+=usage.input_tokens+usage.output_tokens-r.tokens;r.input=usage.input_tokens;r.output=usage.output_tokens;r.status='settled';
-    if(r.known)v.spent+=(usage.input_tokens*Number(process.env[ratePrefix+'_INPUT_USD_PER_MILLION'])+usage.output_tokens*Number(process.env[ratePrefix+'_OUTPUT_USD_PER_MILLION']))/1e6;
+    if(r.known){const a=process.env[ratePrefix+'_INPUT_USD_PER_MILLION']??(provider==='google'?'1.5':undefined),b=process.env[ratePrefix+'_OUTPUT_USD_PER_MILLION']??(provider==='google'?'7.5':undefined);v.spent+=(usage.input_tokens*Number(a)+usage.output_tokens*Number(b))/1e6;}
    });await onUsage(usage.input_tokens,usage.output_tokens);
   },
-  async fail(ticket,rejection){await changeDocument<DailyUsage>(store,key,()=>{throw Error('MISSING_BUDGET');},v=>{const r=v.reservations.find(r=>r.id===ticket);if(r&&r.status==='reserved'){r.status=rejection?.httpStatus===429?'declined':'unknown';if(rejection)r.httpStatus=rejection.httpStatus;v.spent+=r.cost;}});},
+  async fail(ticket,rejection){await changeDocument<DailyUsage>(store,key,()=>{throw Error('MISSING_BUDGET');},v=>{const r=v.reservations.find(r=>r.id===ticket);if(r&&r.status==='reserved'){r.status=rejection&&[400,401,403,404,429].includes(rejection.httpStatus)?'declined':'unknown';if(rejection)r.httpStatus=rejection.httpStatus;v.spent+=r.cost;}});},
  };
 }

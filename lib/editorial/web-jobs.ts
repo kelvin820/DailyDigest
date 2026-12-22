@@ -11,7 +11,8 @@ import {resolveRegeneration,regenerateOneStory} from './regeneration';
 import {produceEditions} from '../pipeline/editorial';
 import {produceStoryBatches,publishableBodyReview} from '../pipeline/story-batch';
 import {hash} from '../pipeline/state.mjs';
-import {NvidiaProvider,ModelRateLimitError,type TextModelProvider,type GenerationRequest} from '../providers/text';
+import {ModelRateLimitError,type TextModelProvider,type GenerationRequest,type InvalidStructuredReply} from '../providers/text';
+import {createTextProvider,textConfiguration,textConfigured,textModel,type TextProviderName} from '../providers/routed-text';
 import {webBudget} from './web-budget';
 import {WEB_PREFIX,type DocumentStore} from './web-store';
 import {webGenerationSchema,type WebJob,type WebRelease,type Checkpoint} from './web-types';
@@ -26,7 +27,6 @@ import {imageFailureCode,retryableImageError} from './image-retry';
 import {recoverStructuredReply} from '../pipeline/recover-structured';
 import {questionSchema,quizSlot,quizWritingPrompt,quizReviewPrompt} from '../learning/quiz';
 import {makeQuiz,validQuiz} from '../learning/quiz-server';
-import {GoogleProvider,GOOGLE_TEXT_MODELS} from '../providers/google';
 import {taipeiDate} from '../content/metrics';
 import {isPublicationDate,nextPublicationDate} from '../../config/publication-cadence.mjs';
 import {repairModelQuiz} from './quiz-repair';
@@ -41,8 +41,8 @@ export async function saveJob(store:DocumentStore,job:WebJob){const old=job.vers
 export async function createWebJob(store:DocumentStore,id:string,raw:unknown){
  jobKey(id);const input=webGenerationSchema.parse(raw),existing=await store.get<WebJob>(jobKey(id));
  if(existing){if(hash(existing.input)!==hash(input))throw Error('IDEMPOTENCY_CONFLICT');return existing;}
- if(!process.env.LLM_API_KEY?.trim())throw Error('LLM_NOT_CONFIGURED');
- const prompts=await promptFiles(),now=new Date().toISOString(),model=process.env.WRITER_MODEL||'nvidia/nemotron-3-ultra-550b-a55b',reviewerModel=process.env.REVIEWER_MODEL||model;
+ if(!textConfigured())throw Error(textConfiguration().primary==='google'?'GEMINI_NOT_CONFIGURED':'LLM_NOT_CONFIGURED');
+ const prompts=await promptFiles(),now=new Date().toISOString(),model=textModel('write'),reviewerModel=textModel('review');
  let learningVersion=input.kind!=='regenerate'?input.learningVersion:undefined;
  let quizzes:WebJob['quizzes'];
  let facts:WebJob['facts'],context:WebJob['context'],issueDate:string,reviews:WebJob['reviews']=[];
@@ -89,7 +89,7 @@ export async function createWebJob(store:DocumentStore,id:string,raw:unknown){
  const job:WebJob={version:1,id,createdAt:now,updatedAt:now,issueDate,revision:Math.floor(Date.now()/1000),status:'pending',kind:input.kind==='news'?'generate':input.kind,input,facts,context,model,reviewerModel,promptHash:executionHash(prompts),promptSnapshot:prompts,imageSnapshots,checkpoints:{},activeStep:null,lease:null,editions:[],drafts:[],reviews,pdfs:[],error:null,events:[{at:now,message:'已儲存生成要求與來源快照'}],usage:{calls:0,inputTokens:0,outputTokens:0},...(learningVersion?{learningVersion,quizzes:quizzes??{}}:{})};
  if(input.kind==='news'){
   const round=(await store.get<NewsRound>(newsRoundKey(input.roundId)))!;
-  job.writingMode='story-batch-v1';job.textProvider='nvidia';
+  job.writingMode='story-batch-v1';job.textProvider=textConfiguration().primary;
   job.intakeCandidates=input.sourceIds.map(id=>structuredClone(round.candidates.find(c=>c.id===id)!));job.execution='workflow';job.imageStates={};if(input.campaignId)job.campaignId=input.campaignId;
  }
  if(!await store.create(jobKey(id),job))return createWebJob(store,id,raw);return job;
@@ -171,26 +171,23 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
   const current=await promptFiles(),prompts=job.editions.length?current:resolvePromptSnapshot(job.promptHash,current,job.promptSnapshot);
   if(!job.editions.length)job.promptSnapshot=prompts;
   let calls=0;const batchStarted=Date.now(),maxSteps=Math.max(1,Math.min(3,options.maxModelSteps??1));
-  const budget=webBudget(store,id,async(input,output)=>{job.usage.calls++;job.usage.inputTokens+=input;job.usage.outputTokens+=output;},undefined,job.campaignId?{id:job.campaignId,issueDate:job.issueDate}:undefined);
-  const live=options.provider??new NvidiaProvider(process.env.LLM_API_KEY?.trim()||'',budget,async raw=>{
+  const budgetFor=(provider:TextProviderName)=>webBudget(store,id,async(input,output)=>{job.usage.calls++;job.usage.inputTokens+=input;job.usage.outputTokens+=output;},undefined,job.campaignId?{id:job.campaignId,issueDate:job.issueDate}:undefined,provider);
+  const recordInvalid=async(raw:InvalidStructuredReply)=>{
    const key='invalid:'+job.activeStep+':'+raw.attempt,value={status:'success' as const,inputHash:hash({task:raw.task,model:raw.model}),output:raw,outputHash:hash(raw)};
    const prior=job.checkpoints[key];if(prior&&prior.outputHash!==value.outputHash)job.checkpoints['archived:'+key+':'+prior.outputHash]=prior;
    job.checkpoints[key]=value;event(job,'已保存無法解析的模型回覆，保留用量與診斷');await saveJob(store,job);
-  },job.writingMode==='story-batch-v1'?{maxFormatRepairs:0,responseFormat:'json_schema'}:{});
+  };
   const provider:TextModelProvider={cacheIdentity:'vercel-web-v1',async generateStructured<T>(req:GenerationRequest<T>){
    const key=hash({task:req.task,system:req.system,data:req.data,model:req.model});
    const recovered=recoverStructuredReply(job.checkpoints,key,req);if(recovered){event(job,'已依目前驗證規則恢復原先付費回覆，不重複呼叫模型');return recovered;}
    if(calls>=maxSteps||calls>0&&Date.now()-batchStarted>=30000)throw new NextStep();calls++;
    const target=(req.data as {target?:string})?.target||req.system.match(/Audience edition: ([a-z]+)/)?.[1]||'';
-   const fallback=process.env.GEMINI_FALLBACK_MODEL?.trim(),googleKey=process.env.GEMINI_API_KEY?.trim()||process.env.GOOGLE_API_KEY?.trim();
-   const useGoogle=!options.provider&&(job.modelRecoveryCounts?.[key]??0)>0&&!!googleKey&&GOOGLE_TEXT_MODELS.some(m=>m===fallback);
-   if(useGoogle){job.modelRoutes??={};job.modelRoutes[key]={provider:'google',model:fallback!,at:new Date().toISOString()};}
-   job.activeStep=key;job.activeUsageDay=taipeiDate();event(job,'開始'+(req.task==='facts'?'來源核對':req.task==='review'?'模型複核':(req.data as {glossaryRepair?:boolean})?.glossaryRepair?'修訂學習單字':'寫稿')+(target?' · '+target:'')+(useGoogle?' · Gemini 備援':''));await saveJob(store,job);
-   const googleBudget=useGoogle?webBudget(store,id,async(input,output)=>{job.usage.calls++;job.usage.inputTokens+=input;job.usage.outputTokens+=output;},undefined,job.campaignId?{id:job.campaignId,issueDate:job.issueDate}:undefined,'google'):budget;
+   job.activeStep=key;job.activeUsageDay=taipeiDate();event(job,'開始'+(req.task==='facts'?'來源核對':req.task==='review'?'模型複核':(req.data as {glossaryRepair?:boolean})?.glossaryRepair?'修訂學習單字':'寫稿')+(target?' · '+target:''));await saveJob(store,job);
    const data=req.data as {glossaryRepair?:boolean;quizAutoRepair?:boolean;articleBodyRepair?:boolean};
-   const metric={key,purpose:data.glossaryRepair?'glossary':data.quizAutoRepair?'quiz_repair':data.articleBodyRepair?'body_repair':req.task,provider:useGoogle?'google':'nvidia',startedAt:new Date().toISOString(),status:'running' as 'running'|'success'|'failed',endedAt:undefined as string|undefined,responses:0,error:undefined as string|undefined};
+   const metric={key,purpose:data.glossaryRepair?'glossary':data.quizAutoRepair?'quiz_repair':data.articleBodyRepair?'body_repair':req.task,provider:textConfiguration().primary as string,startedAt:new Date().toISOString(),status:'running' as 'running'|'success'|'failed',endedAt:undefined as string|undefined,responses:0,error:undefined as string|undefined};
    job.modelAttempts??=[];job.modelAttempts.push(metric);const before=job.usage.calls;
-   try{const response=await (useGoogle?new GoogleProvider(googleKey!,googleBudget):live).generateStructured({...req,model:useGoogle?fallback!:req.model,timeoutMs:45000});metric.status='success';delete job.modelRateLimitCounts?.[key];return response;}
+   const live=options.provider??createTextProvider(budgetFor,{onInvalidReply:recordInvalid,forceFallback:(job.modelRecoveryCounts?.[key]??0)>0,onRoute:async route=>{metric.provider=route.provider;job.modelRoutes??={};job.modelRoutes[key]={provider:route.provider,model:route.model,at:new Date().toISOString()};if(route.fallback)event(job,'改用文字備援 · '+route.model);await saveJob(store,job);}});
+   try{const response=await live.generateStructured({...req,timeoutMs:45000});metric.status='success';delete job.modelRateLimitCounts?.[key];return response;}
    catch(error){metric.status='failed';metric.error=error instanceof Error?error.message.slice(0,120):'MODEL_FAILED';throw error;}
    finally{metric.endedAt=new Date().toISOString();metric.responses=job.usage.calls-before;}
   }};
