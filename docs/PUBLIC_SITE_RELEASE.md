@@ -1,3 +1,7 @@
+# Publication incident release — 2026-12-22
+
+`main@9e20c68` is live on READY `dpl_DuXLbPbSMkHfLiBDXUYRRgGn3rN2`. Off-day stock preparation is permitted while publication gates remain; preparation failures are preserved as failed steps. Monitoring and watchdog retain the last due issue across rest days. 251 unit tests, scoped lint, types, build and isolated HTTP checks passed. Production reader is HTTP 200, monitor correctly remains HTTP 503 with `MODEL_HTTP_403` for the unresolved missing issue. December 14/17/20 retain that model error; NVIDIA access and real publication recovery remain pending. Existing PDF hash is unchanged. See [incident evidence and remaining action](INCIDENT_2026-12-22_PUBLICATION.md).
+
 # Trial update — 2026-12-09
 
 Owner-authorized trial cadence is every three days, next December 11 at noon Taipei, then December 14 and 17. The reader adds an initially collapsed Traditional Chinese translation between vocabulary and quiz, generated only on first request and cached by source text. Existing private Google/owner controls and deferred public signup/payment remain. See [implementation, release evidence and pending acceptance](TRIAL_CADENCE_TRANSLATION.md); this supersedes historical daily-publication wording below.

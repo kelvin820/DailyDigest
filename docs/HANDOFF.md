@@ -2,6 +2,8 @@
 
 最新已刊仍為 12/11，12/14、12/17、12/20 漏刊。正式 Workflow 已確認 12/17／12/20 在 `prepareDailyStep` 遭 NVIDIA `MODEL_HTTP_403` 拒絕；另重現休刊日備稿誤受出刊日限制。已修正備稿門檻、錯誤被當作成功 skip、休刊日漏刊誤報正常及巡檢跳過舊刊；251 項測試、lint、型別及建置通過。發布與未完成的模型授權恢復以 [本次事故交接](INCIDENT_2026-12-22_PUBLICATION.md) 為準；不能宣稱模型 403 已修復或 12/23 已準時。
 
+`main@9e20c68` 已正式上線，最終部署 `dpl_DuXLbPbSMkHfLiBDXUYRRgGn3rN2` READY。正式監測正確回 503，三期保存的計畫均回 `MODEL_HTTP_403`；首頁 200、舊 PDF 雜湊不變。兩個 Codex 預警已更新。下一步為 NVIDIA 存取權限確認及有上限的真實備稿驗收，不能以讀取模型清單成功取代生成驗收。
+
 # 2026-12-09 分散備稿整合（已合併三天週期）
 
 使用者改為三天一期；優先免費 NVIDIA。實作、節流、庫存及限制見 [STORY_STOCK.md](STORY_STOCK.md)。實測 NVIDIA 兩次請求完成三程度（2,022 input／362 output tokens），未用 Gemini。244 項測試通過，之後簡化輸出與恢復修改另有七項針對性驗證。
