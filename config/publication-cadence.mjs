@@ -6,4 +6,6 @@ function timestamp(date){const time=Date.parse(date+'T00:00:00Z');if(!/^\d{4}-\d
 export function isPublicationDate(date){const time=timestamp(date);return date<publicationCadence.effectiveFrom||(time-timestamp(publicationCadence.anchorDate))/day%publicationCadence.intervalDays===0;}
 export function nextPublicationDate(date){let time=timestamp(date);for(let i=0;i<publicationCadence.intervalDays;i++,time+=day){const candidate=new Date(time).toISOString().slice(0,10);if(isPublicationDate(candidate))return candidate;}throw Error('INVALID_CADENCE');}
 export function nextPublicationAfter(date){return nextPublicationDate(new Date(timestamp(date)+day).toISOString().slice(0,10));}
+export function previousPublicationDate(date){let time=timestamp(date);for(let i=0;i<publicationCadence.intervalDays;i++,time-=day){const candidate=new Date(time).toISOString().slice(0,10);if(isPublicationDate(candidate))return candidate;}throw Error('INVALID_CADENCE');}
+export function previousPublicationBefore(date){return previousPublicationDate(new Date(timestamp(date)-day).toISOString().slice(0,10));}
 export function preparationLeadDays(date){return date>=publicationCadence.effectiveFrom?1:0;}

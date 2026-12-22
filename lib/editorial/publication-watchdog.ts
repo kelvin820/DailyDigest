@@ -3,9 +3,15 @@ import {jobKey,releaseKey,retryAutomaticNewsStory,canPublishWebJob} from './web-
 import {retryTransientWebJob,transientModelError} from './usage-recovery';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import type {WebJob,WebRelease} from './web-types';
-import {isPublicationDate,preparationLeadDays} from '../../config/publication-cadence.mjs';
+import {isPublicationDate,preparationLeadDays,nextPublicationDate,previousPublicationBefore,publicationCadence} from '../../config/publication-cadence.mjs';
 export type PublicationHealth={version:number;date:string;checkedAt:string;status:'disabled'|'not_due'|'published'|'running'|'recovering'|'blocked'|'missed_deadline';reason?:string;attempts:number;optionalQuizRecovery?:boolean;articleFirstRecovery?:boolean};
 export const publicationHealthKey=(date:string)=>WEB_PREFIX+'publication-health:'+date;
+export async function inspectPublicationWindow(store:DocumentStore,today:string,services:Parameters<typeof inspectPublication>[2]){
+ const upcoming=await inspectPublication(store,nextPublicationDate(today),services);
+ const previousDate=previousPublicationBefore(today);
+ const previous=previousDate>=nextPublicationDate(publicationCadence.effectiveFrom)?await inspectPublication(store,previousDate,services):null;
+ return {upcoming,previous};
+}
 export async function inspectPublication(store:DocumentStore,date:string,services:{now?:number;runStatus:(id:string)=>Promise<string>;start:(date:string)=>Promise<string>;startPdfs?:(id:string,fingerprint:string)=>Promise<string>}){
  const now=services.now??Date.now(),settings=await getNewsSettings(store),[plan,release,prior]=await Promise.all([store.get<NewsPlan>(newsPlanKey(date)),store.get<WebRelease>(releaseKey(date)),store.get<PublicationHealth>(publicationHealthKey(date))]);
  const times=scheduleTimes(date,settings.publishTime,settings.selectionTime),prepare=Date.parse(times.prepareAt)-preparationLeadDays(date)*86400000,deadline=Date.parse(times.publishAt);

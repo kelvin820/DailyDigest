@@ -36,7 +36,9 @@ export async function recordDailyFailureStep(date:string,code:string){'use step'
 export async function advanceEditionStep(id:string){
  'use step';
  const store=documentStore();let job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
- if(!job.campaignId&&job.input.kind==='news'&&job.input.autoSelect&&!isPublicationDate(job.issueDate))return {status:'needs_attention' as const,error:'PUBLICATION_NOT_SCHEDULED',waitUntil:undefined,storyTasks:undefined as string[]|undefined};
+ // Stock is prepared between issues. Only scheduled edition generation is
+ // restricted to publication dates; the publish step retains its own gate.
+ if(!job.storyStock&&!job.campaignId&&job.input.kind==='news'&&job.input.autoSelect&&!isPublicationDate(job.issueDate))return {status:'needs_attention' as const,error:'PUBLICATION_NOT_SCHEDULED',waitUntil:undefined,storyTasks:undefined as string[]|undefined};
  if(job.status==='needs_attention'&&transientModelError(job.error))job=await retryTransientWebJob(store,id);
  if(job.status==='needs_attention'&&job.error==='GENERATION_PROMPTS_CHANGED')job=await retryPromptSnapshot(store,id);
  if(job.status==='needs_attention'&&job.error?.startsWith('NEEDS_REVIEW:'))job=await retryAutomaticNewsStory(store,id);
@@ -111,7 +113,7 @@ export async function finishReleasedPdfsStep(id:string,fingerprint:string,error?
 
 export async function prepareStockStep(date:string){
  'use step';try{return await (await import('../lib/editorial/story-stock')).prepareStockStory(documentStore(),date);}
- catch(e){console.warn('story_stock_preparation_stopped',{code:e instanceof Error&&/^[A-Z_]+$/.test(e.message)?e.message:'STOCK_PREPARATION_FAILED'});return {skip:'preparation_stopped'};}
+ catch(e){const code=e instanceof Error&&/^[A-Z0-9_]+$/.test(e.message)?e.message:'STOCK_PREPARATION_FAILED';console.warn('story_stock_preparation_stopped',{code});throw new FatalError(code);}
 }
 prepareStockStep.maxRetries=0;
 export async function finishStockStep(id:string,error?:string){
