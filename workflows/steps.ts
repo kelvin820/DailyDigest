@@ -4,6 +4,7 @@ import {revalidatePath} from 'next/cache';
 import {documentStore} from '../lib/editorial/web-store';
 import {advanceWebJob,retryWebGeneration,retryPromptSnapshot,retryAutomaticNewsStory,jobKey,canPublishWebJob,jobFingerprint} from '../lib/editorial/web-jobs';
 import {scheduledPlan,researchScheduledNews,prepareScheduledJob,recordNewsFailure,publishScheduledJob} from '../lib/editorial/news-schedule';
+import {sendPublicationAlert} from '../lib/editorial/alerts';
 import type {WebJob,WebPdf} from '../lib/editorial/web-types';
 import {editionKeys} from '../config/editions';
 import {dispatchWebPdfs} from '../lib/pdf/dispatch';
@@ -32,7 +33,12 @@ export async function researchDailyStep(date:string){'use step';try{await resear
 researchDailyStep.maxRetries=0;
 export async function prepareDailyStep(date:string){'use step';return prepareScheduledJob(documentStore(),date,{waitForStock:true});}
 prepareDailyStep.maxRetries=0;
-export async function recordDailyFailureStep(date:string,code:string){'use step';await recordNewsFailure(documentStore(),date,code.replace(/https?:\/\/\S+/g,'[url]').slice(0,180));}
+export async function recordDailyFailureStep(date:string,code:string){
+ 'use step';
+ const store=documentStore(),safe=code.replace(/https?:\/\/\S+/g,'[url]').slice(0,180);
+ await recordNewsFailure(store,date,safe);
+ await sendPublicationAlert(store,{date,status:'blocked',reason:safe});
+}
 export async function advanceEditionStep(id:string){
  'use step';
  const store=documentStore();let job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');

@@ -27,12 +27,19 @@ export async function drawShareCard(data:ShareCard){
  ctx.font=`25px ${sans}`;ctx.fillStyle=conf.accent;ctx.fillText(conf.label+' / '+conf.cefr,64,263);
  ctx.textAlign='right';ctx.fillText(data.completion?'READING JOURNAL':(data.category??'DAILY STORY').toUpperCase(),1016,263);ctx.textAlign='left';ctx.fillStyle='#20201e';
  if(data.completion){
-  block(ctx,`我今天讀了 ${data.completion.count} 篇英文新聞`,64,350,952,76,3,sans);
+  block(ctx,`我讀完了本期 ${data.completion.count} 篇英文新聞`,64,350,952,72,3,sans);
   ctx.font=`40px ${sans}`;ctx.fillText(`連續閱讀第 ${data.completion.streak} 天`,64,650);
   ctx.font=`36px ${serif}`;ctx.fillText('A little reading. A wider world.',64,740);
  }else{
   block(ctx,data.headline,64,340,952,82,4,serif);
-  rule(780);if(data.word){ctx.fillStyle=conf.accent;block(ctx,data.word.term,64,814,952,40,1,sans,'600');ctx.fillStyle='#20201e';block(ctx,data.word.meaning,64,869,952,30,2,sans);}
+  rule(780);
+  if(data.word){
+   ctx.fillStyle=conf.accent;block(ctx,data.word.term,64,814,952,40,1,sans,'600');
+   ctx.fillStyle='#20201e';block(ctx,data.word.meaning,64,869,952,30,2,sans);
+  }else{
+   ctx.fillStyle=conf.accent;ctx.font=`30px ${serif}`;ctx.fillText('A little reading. A wider world.',64,826);
+   ctx.fillStyle='#20201e';ctx.font=`24px ${sans}`;ctx.fillText('每三天四篇世界故事 · 三種英文程度',64,882);
+  }
  }
  rule(967);ctx.font=`25px ${sans}`;ctx.fillText('Daily Digest by DayDay',64,990);
  ctx.textAlign='right';ctx.font=`18px ${sans}`;ctx.fillText(new URL(data.url).host,1016,995);ctx.textAlign='left';

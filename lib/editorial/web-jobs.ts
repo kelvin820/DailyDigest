@@ -95,7 +95,7 @@ export async function createWebJob(store:DocumentStore,id:string,raw:unknown){
  if(!await store.create(jobKey(id),job))return createWebJob(store,id,raw);return job;
 }
 
-class NextStep extends Error {}
+class NextStep extends Error {override name='NextStep';}
 
 // A settled editorial rejection cannot improve by replaying the same three
 // cached attempts. Replace only that story in automatically selected daily jobs.
@@ -266,9 +266,9 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
     const result=await (job.writingMode==='story-batch-v1'?produceStoryBatches:produceEditions)({facts:job.facts,issueDate:job.issueDate,revision:job.revision,provider,
      writerModel:job.model,reviewerModel:job.reviewerModel,storyCount:4,lengthPolicy:'advisory',direction:job.input.direction,prompts,learningVersion:job.learningVersion,learningPromptsSnapshotted:!!job.learningVersion,prepareStoryId:job.storyTask?.storyId,
      store:{get:async key=>job.checkpoints[key],set:async(key,value)=>checkpoint(key,value as Checkpoint)}});
+    if(result.quizzes&&Object.keys(result.quizzes).length){job.quizzes={...job.quizzes,...result.quizzes};job.learningVersion??='quiz-v1';}
     if(job.storyTask){job.storyPrepared=true;event(job,'獨立故事三程度稿件已完成，開始配圖');return job;}
     job.editions=result.editions.map(i=>({...i,reviewCopy:true,articles:i.articles.map(a=>({...a,image:job.imageSnapshots[i.edition+':'+a.storyId]||a.image}))}));job.reviews=result.reviews;
-    if(result.quizzes)job.quizzes=result.quizzes;
    }else{
     const context=structuredClone(job.context!);
     const drafts=await regenerateOneStory(context,{provider,writer:prompts.writer,reviewer:prompts.reviewer,reviewerModel:job.reviewerModel,learningVersion:job.learningVersion,learningPromptsSnapshotted:!!job.learningVersion,

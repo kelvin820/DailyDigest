@@ -6,19 +6,40 @@ import type {Edition} from '../config/editions';
 import type {ReactNode} from 'react';
 import {cardId,categoryLabels,dueCards,recommendStories,streak,weeklySummary,type LearningState,type StorySummary} from '../lib/reader/learning';
 
-export function ReadingStatus({state,today,complete,completionAt,currentIssue,count,remaining,continueHref}:{state:LearningState;today:string;complete:boolean;completionAt?:string;currentIssue:boolean;count:number;remaining:number;continueHref?:string}){
+export function ReadingStatus({
+  state,today,complete,completionAt,currentIssue,count,remaining,continueHref,nextDate,
+}:{
+  state:LearningState;today:string;complete:boolean;completionAt?:string;currentIssue:boolean;count:number;remaining:number;continueHref?:string;nextDate?:string;
+}){
   if(!today)return null;
   const check=streak(state.days,today);
-  return <section className="reading-status" aria-label="閱讀打卡">
-    <div className="streak-line"><span className="streak-marker" aria-hidden="true"/><strong>連續閱讀 {check.count} 天</strong><span>最佳 {check.best} 天</span></div>
-    <p>{check.checkedIn?'今天已打卡，留一點好奇心給明天。':'今天還沒讀，讀一篇就延續。'}</p>
-    {check.milestone&&<p className="reading-milestone" role="status">連續 {check.milestone} 天了！每天一點閱讀，值得為自己開心。</p>}
-    {complete?<div className="reading-complete" role="status"><strong>{currentIssue?'今日完成':'本期完成'} ✓ {count} 篇都讀完了{currentIssue?'，明天見！':'！'}</strong>{completionAt&&<time dateTime={completionAt}>完成於 {new Date(completionAt).toLocaleString('zh-TW')}</time>}</div>:
-      continueHref&&<a className="continue-reading" href={continueHref}>繼續閱讀：{currentIssue?'今日':'本期'}還有 {remaining} 篇沒讀 ↓</a>}
+  const dueCount=dueCards(state,today).length;
+  const isRestDay=!currentIssue;
+  return <section className="reading-status" aria-label="閱讀進度與複習">
+    <div className="reading-status-row">
+      <div className="streak-line">
+        <span className="streak-marker" aria-hidden="true"/>
+        <strong>連續閱讀 {check.count} 天</strong>
+        <span>最佳 {check.best} 天</span>
+        {check.milestone&&<span className="reading-milestone" role="status">· 達成 {check.milestone} 天里程碑！</span>}
+      </div>
+      <div className="reading-status-actions">
+        {complete?<span className="reading-complete-inline" role="status">✓ 本期 {count} 篇已完成{nextDate?` · 下期 ${nextDate} 12:00`:''}</span>:
+          continueHref&&<a className="continue-reading" href={continueHref}>繼續閱讀（剩 {remaining} 篇）↓</a>}
+      </div>
+    </div>
+    {complete&&completionAt&&<time className="reading-complete-time" dateTime={completionAt}>完成於 {new Date(completionAt).toLocaleString('zh-TW')}</time>}
+    {isRestDay&&<div className="rest-day-card">
+      <strong>非出刊日 · 30 秒複習挑戰</strong>
+      {dueCount>0?<span>今天有 {dueCount} 個到期生詞等你翻牌。<a href="#vocab-title">立即複習 →</a></span>:
+        !complete&&continueHref?<span>距離下期出刊前，先把本期剩下 {remaining} 篇讀完吧。<a href={continueHref}>繼續閱讀 →</a></span>:
+        <span>本期已全部讀完！可以翻翻<a href="#vocab-title">生詞本</a>或到<Link href="/issues">出刊日曆</Link>挑一篇舊聞。</span>}
+    </div>}
   </section>;
 }
 
 export function VocabularySave({article,cards,onSave}:{article:ArticleView;cards:LearningState['cards'];onSave:(storyId:string,index:number)=>void}){
+  if(!article.vocabulary.length)return null;
   return <div className="vocab-save" aria-label="收藏這篇生詞">{article.vocabulary.map((v,index)=>{
     const saved=cards.some(c=>c.id===cardId(v.term,v.meaningZhHant));
     return <button key={v.term} type="button" aria-pressed={saved} aria-label={(saved?'取消收藏 ':'收藏 ')+v.term} onClick={()=>onSave(article.storyId,index)}><span lang="en">{v.term}</span> · {saved?'已收藏 ✓':'＋收藏'}</button>;

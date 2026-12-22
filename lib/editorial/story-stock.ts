@@ -12,8 +12,10 @@ import {refreshNewsRound} from './news';
 import {selectStoryMix} from './news-selection';
 import type {WebJob,WebFact} from './web-types';
 import {textConfiguration,textModel} from '../providers/routed-text';
+import {quizSlot,type LearningQuiz} from '../learning/quiz';
+import {validQuiz} from '../learning/quiz-server';
 
-type Material={fact:WebFact;versions:Record<Edition,{article:ArticleView;review:ReturnType<typeof reviewSchema.parse>}>};
+type Material={fact:WebFact;versions:Record<Edition,{article:ArticleView;review:ReturnType<typeof reviewSchema.parse>;quiz?:LearningQuiz}>};
 export type StoryStock={version:number;id:string;candidate:NewsCandidate;rejectedCandidateIds?:string[];jobId:string;storyId?:string;status:'preparing'|'ready'|'failed';createdAt:string;preparedAt?:string;claimedFor?:string;material?:Material;materialHash?:string;error?:string};
 type StockControl={version:number;lastStartedAt?:number;activeId?:string;roundDate?:string;roundId?:string;roundAttemptDate?:string;textRoute?:string};
 const prefix=WEB_PREFIX+'story-stock:',controlKey=WEB_PREFIX+'story-stock-control';
@@ -31,7 +33,11 @@ function materialFromJob(job:WebJob,storyId:string):Material{
   const bodyReview=review&&typeof review==='object'?Object.fromEntries(Object.entries(review).filter(([field])=>!['storyId','edition'].includes(field))):review;
   const parsed=articleSchema.parse(article),checked=reviewSchema.parse(bodyReview),image=job.imageSnapshots[edition+':'+storyId]??parsed.image;
   if(!publishableBodyReview(checked)||image.kind!=='generated_illustration')throw Error('STOCK_NOT_READY');
-  return [edition,{article:{...parsed,image},review:checked}];
+  const quizCheckpoint=job.checkpoints[`${storyId}:batch:quiz:0`];
+  const cachedQuiz=quizCheckpoint&&quizCheckpoint.outputHash===hash(quizCheckpoint.output)?(quizCheckpoint.output as {quizzes?:Partial<Record<Edition,LearningQuiz>>}|undefined)?.quizzes?.[edition]:undefined;
+  const candidateQuiz=job.quizzes?.[quizSlot(edition,storyId)]??cachedQuiz;
+  const quiz=candidateQuiz&&validQuiz(candidateQuiz,parsed)?candidateQuiz:undefined;
+  return [edition,{article:{...parsed,image},review:checked,...(quiz?{quiz}:{})}];
  })) as Material['versions'];
  return {fact,versions};
 }
@@ -106,7 +112,7 @@ export async function prepareStockStory(store:DocumentStore,date:string,now=Date
  const candidate=ordered.find(c=>!used.has(c.id)&&(!c.eventKey||!seenEvents.has(c.eventKey)));
  if(!candidate)return {skip:'no_unused_story'};
  const ids=[candidate.id,...round.candidates.filter(c=>c.id!==candidate.id).map(c=>c.id)].slice(0,4);if(ids.length!==4)return {skip:'not_enough_sources'};
- const id=randomUUID(),job=await createWebJob(store,id,{kind:'news',issueDate:date,roundId:round.id,sourceIds:ids,direction:settings.direction,imageGeneration:true,autoSelect:true});
+ const id=randomUUID(),job=await createWebJob(store,id,{kind:'news',issueDate:date,roundId:round.id,sourceIds:ids,direction:settings.direction,imageGeneration:true,autoSelect:true,learningVersion:'quiz-v1'});
  job.storyStock={id,candidateId:candidate.id};job.writingMode='story-batch-v1';job.textProvider=textConfiguration().primary;await saveJob(store,job);
  const stock:StoryStock={version:1,id,jobId:id,candidate,status:'preparing',createdAt:new Date(now).toISOString()};await store.create(key(id),stock);
  await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{c.activeId=id;});return {id};
@@ -144,13 +150,17 @@ export async function claimPreparedStories(store:DocumentStore,date:string,now=D
  const round:NewsRound={version:1,id:roundId,issueDate:date,createdAt:new Date(now).toISOString(),settings,status:'ready',candidates:rows.map(r=>r.candidate),recommendedIds:rows.map(r=>r.candidate.id),failures:[],usage:{calls:0,inputTokens:0,outputTokens:0},selectionAudit:rows.map(r=>({id:r.candidate.id,selected:true,reason:'已完成三程度文章及配圖的備稿；準備於 '+r.preparedAt}))};
  await store.create(newsRoundKey(roundId),round);
  const job=await createWebJob(store,jobId,{kind:'news',issueDate:date,roundId,sourceIds:round.recommendedIds,direction:settings.direction,imageGeneration:true,autoSelect:true});
- job.facts=rows.map(r=>structuredClone(r.material!.fact));job.reviews=[];job.editions=editionKeys.map(edition=>{
+ job.facts=rows.map(r=>structuredClone(r.material!.fact));job.reviews=[];const assembledQuizzes:Record<string,LearningQuiz>={};job.editions=editionKeys.map(edition=>{
   const articles=rows.map((r,index)=>{
-   const {article,review}=structuredClone(r.material!.versions[edition]);job.reviews.push({...review,storyId:article.storyId,edition});
-   job.imageSnapshots[edition+':'+article.storyId]=article.image;job.imageStates![edition+':'+article.storyId]='done';return {...article,order:index+1};
+   const {article,review,quiz}=structuredClone(r.material!.versions[edition]);job.reviews.push({...review,storyId:article.storyId,edition});
+   job.imageSnapshots[edition+':'+article.storyId]=article.image;job.imageStates![edition+':'+article.storyId]='done';
+   const numbered={...article,order:index+1};
+   if(quiz&&validQuiz(quiz,numbered))assembledQuizzes[quizSlot(edition,article.storyId)]=quiz;
+   return numbered;
   });
   return editionSchema.parse({schemaVersion:'1.0',issueDate:date,revision:job.revision,edition,targetCefr:editions[edition].cefr,templateVersion:PDF_TEMPLATE_VERSION,storyCount:4,publishedAt:null,isDemo:false,reviewCopy:true,lengthPolicy:'advisory',readingRules:{min:editions[edition].min,max:editions[edition].max,avg:editions[edition].avg,maxSentence:editions[edition].sentenceMax},articles});
  });
+ if(Object.keys(assembledQuizzes).length){job.learningVersion='quiz-v1';job.quizzes=assembledQuizzes;}
  job.status='needs_review';job.events.push({at:new Date().toISOString(),message:'四篇備稿已組成本期十二篇文章；沿用配圖，不再呼叫模型'});try{await saveJob(store,job);}catch(e){const saved=await store.get<WebJob>(jobKey(jobId));if(saved?.editions.length!==3)throw e;}
  await changeDocument(store,claimKey,()=>({version:0,ids:claim!.ids,jobId}),c=>{c.jobId=jobId;});
  return jobId;

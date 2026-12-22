@@ -65,6 +65,13 @@ export function makeCard(article:ArticleView,issueDate:string,edition:Edition,in
     storyDate:issueDate,storyId:article.storyId,edition,headline:article.headline,
     example:sentences(body).find((s:string)=>containsTerm(s,v.term))||'',addedAt:now.toISOString(),box:1,nextReview:shiftDay(localDay(now),1)};
 }
+export function makeCustomCard(article:ArticleView,issueDate:string,edition:Edition,item:{term:string;definitionEn:string;meaningZhHant:string;example?:string},now:Date):VocabCard{
+  const term=item.term.trim(),meaning=item.meaningZhHant.trim(),body=article.bodyParagraphs.join(' ');
+  const example=(item.example?.trim()||sentences(body).find((s:string)=>containsTerm(s,term))||'').slice(0,500);
+  return {id:cardId(term,meaning),term,definitionEn:item.definitionEn.trim(),definitionZh:meaning,
+    storyDate:issueDate,storyId:article.storyId,edition,headline:article.headline,
+    example,addedAt:now.toISOString(),box:1,nextReview:shiftDay(localDay(now),1)};
+}
 export function dueCards(state:LearningState,today:string){return state.cards.filter(c=>c.nextReview<=today).sort((a,b)=>a.nextReview.localeCompare(b.nextReview)||a.addedAt.localeCompare(b.addedAt)||a.id.localeCompare(b.id));}
 export function beginReview(state:LearningState,today:string):LearningState{
   if(state.reviews[today])return state;

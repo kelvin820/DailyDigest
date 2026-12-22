@@ -37,6 +37,7 @@ export async function collectStoryTasks(store:DocumentStore,id:string){
    job.checkpoints[key]=structuredClone(value);
   }
   Object.assign(job.imageSnapshots,child.imageSnapshots);Object.assign(job.imageStates??={},child.imageStates);
+  if(child.quizzes&&Object.keys(child.quizzes).length){job.quizzes={...job.quizzes,...child.quizzes};job.learningVersion??='quiz-v1';}
   if(child.status!=='needs_review'){
    // A network/usage blocker takes precedence over an editorial replacement.
    if(!failure||!child.error?.startsWith('NEEDS_REVIEW:'))failure=child;

@@ -50,7 +50,7 @@ export async function prepareScheduledJob(store:DocumentStore,date:string,option
  const ids=manual?plan!.selectedIds:selectStoryMix(round.candidates,date,plan?.selectedBy==='manual'?plan.selectedIds:[]).map(c=>c.id);
  if(ids.length!==4)throw Error('NEWS_POOL_TOO_SMALL');
  await selectNews(store,date,round.id,ids,manual?'manual':'llm');
- const id=randomUUID();await createWebJob(store,id,{kind:'news',issueDate:date,roundId:round.id,sourceIds:ids,direction:settings.direction,imageGeneration:true,autoSelect:!manual});
+ const id=randomUUID();await createWebJob(store,id,{kind:'news',issueDate:date,roundId:round.id,sourceIds:ids,direction:settings.direction,imageGeneration:true,autoSelect:!manual,learningVersion:'quiz-v1'});
  await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.jobId=id;p.lockedAt=new Date().toISOString();p.updatedAt=new Date().toISOString();p.error=null;});
  return {skip:false as const,id};
 }

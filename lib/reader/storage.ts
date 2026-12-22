@@ -3,7 +3,7 @@ import { useMemo, useSyncExternalStore } from 'react';
 import type { EditionView } from '../schemas/edition';
 import {editionKeys} from '../../config/editions';
 import {journalSetting} from './account-journal';
-import {answerReview,beginReview,cardId,learningKey,localDay,makeCard,parseLearning,setStoryRead,storyKey,type LearningState} from './learning';
+import {answerReview,beginReview,cardId,learningKey,localDay,makeCard,makeCustomCard,parseLearning,setStoryRead,storyKey,type LearningState} from './learning';
 
 const eventName = 'dayday-storage';
 // Browser-only fallback for disabled/quota-limited localStorage. Never populated during SSR.
@@ -78,6 +78,11 @@ export function useReadingProgress(issue: EditionView, scope: string) {
       const article=issue.articles.find(a=>a.storyId===storyId);if(!article?.vocabulary[index])return;
       const v=article.vocabulary[index],id=cardId(v.term,v.meaningZhHant);
       changeLearning(state=>({...state,cards:state.cards.some(c=>c.id===id)?state.cards.filter(c=>c.id!==id):[...state.cards,makeCard(article,issue.issueDate,issue.edition,index,new Date())]}));
+    },
+    saveCustomWord:(storyId:string,item:{term:string;definitionEn:string;meaningZhHant:string;example?:string})=>{
+      const article=issue.articles.find(a=>a.storyId===storyId);if(!article||!item.term.trim()||!item.meaningZhHant.trim())return;
+      const id=cardId(item.term,item.meaningZhHant);
+      changeLearning(state=>({...state,cards:state.cards.some(c=>c.id===id)?state.cards.filter(c=>c.id!==id):[...state.cards,makeCustomCard(article,issue.issueDate,issue.edition,item,new Date())]}));
     },
     removeWord:(id:string)=>changeLearning(state=>({...state,cards:state.cards.filter(c=>c.id!==id)})),
     beginReview:()=>changeLearning(state=>beginReview(state,localDay())),
