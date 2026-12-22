@@ -76,3 +76,25 @@ test('a provider migration can replace one failed daily research attempt without
  const job=await store.get<WebJob>(jobKey(done.value.id!));assert.equal(job!.textProvider,'google');assert.equal(job!.model,'gemini-3.6-flash');
  assert.deepEqual(await prepareStockStory(store,date,now,{refresh}),{skip:'story_in_progress'});assert.equal(refreshes,1);
 });
+
+test('Flash-Lite uses its lower model-specific pricing and HTTP 402 is recorded as declined rather than unknown',async t=>{
+ env(t,{GEMINI_MODEL:'gemini-3.5-flash-lite',LLM_API_KEY:undefined});
+ assert.equal(textModel('select'),'gemini-3.5-flash-lite');assert.equal(textModel('write'),'gemini-3.5-flash-lite');
+ const store=new Memory();
+ t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{finish_reason:'stop',message:{content:'{"ok":true}'}}],usage:{prompt_tokens:100000,completion_tokens:10000}}));
+ const provider=createTextProvider((name,model)=>webBudget(store,'flash-lite',async()=>{},'2026-12-22',undefined,name,model));
+ await provider.generateStructured({...request,model:'gemini-3.5-flash-lite'});
+ const ledger=await store.get<{spent:number;reservations:{status:string}[]}>(WEB_PREFIX+'usage:2026-12-22');
+ // 0.1M * $0.30 + 0.01M * $2.50 = $0.055 (vs $0.225 under 3.6 Flash 2027 rates)
+ assert.ok(Math.abs(ledger!.spent-0.055)<0.0001,`expected ~$0.055, got ${ledger!.spent}`);
+
+ t.mock.restoreAll();
+ t.mock.method(globalThis,'fetch',async()=>Response.json({error:'payment_required'},{status:402}));
+ const depleted=createTextProvider((name,model)=>webBudget(store,'depleted',async()=>{},'2026-12-23',undefined,name,model));
+ await assert.rejects(()=>depleted.generateStructured({...request,model:'gemini-3.5-flash-lite'}),/MODEL_HTTP_402/);
+ const nextLedger=await store.get<{calls:number;reservations:{status:string;httpStatus?:number}[]}>(WEB_PREFIX+'usage:2026-12-23');
+ assert.equal(nextLedger!.calls,1);assert.equal(nextLedger!.reservations[0].status,'declined');assert.equal(nextLedger!.reservations[0].httpStatus,402);
+ // Declined 402 must not lock the job with USAGE_RECONCILIATION_REQUIRED once credits are restored.
+ t.mock.restoreAll();t.mock.method(globalThis,'fetch',async()=>reply());
+ assert.deepEqual((await depleted.generateStructured({...request,model:'gemini-3.5-flash-lite'})).data,{ok:true});
+});

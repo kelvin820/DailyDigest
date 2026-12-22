@@ -170,6 +170,7 @@ test('explicit verification keeps paid usage separate from an exhausted live pub
  try{
   const options={collect:async()=>({candidates:items,failures:[]}),read,preview:true};
   await assert.rejects(()=>refreshNewsRound(store,date(),randomUUID(),{...options,preview:false}),/BUDGET_EXCEEDED/);
+  await assert.rejects(()=>refreshNewsRound(store,date(),randomUUID(),{...options,preview:true,liveBudget:true}),/BUDGET_EXCEEDED/);
   assert.equal(calls,0);const id=randomUUID(),result=await refreshNewsRound(store,date(),id,{...options,verification:true});
   assert.equal(result.status,'ready');assert.equal(result.usage.calls,4);assert.equal(calls,4);
   assert.deepEqual(await store.get(liveKey),live);
@@ -328,7 +329,8 @@ test('event attention counts distinct media rather than feeds and combines impac
  const items=candidates(6),now=Date.now();
  const repeated=items.slice(0,5).map(c=>({...c,publisher:'BBC'}));
  assert.equal(attentionFor(repeated,4,now).publisherCount,1);
- const multi=[{...items[0],publisher:'BBC',headline:{desk:'world' as const,rank:0}},{...items[1],publisher:'The Guardian'},{...items[2],publisher:'Focus Taiwan'}];
+ const freshAt=new Date(now-3600000).toISOString();
+ const multi=[{...items[0],publisher:'BBC',publishedAt:freshAt,headline:{desk:'world' as const,rank:0}},{...items[1],publisher:'The Guardian',publishedAt:freshAt},{...items[2],publisher:'Focus Taiwan',publishedAt:freshAt}];
  const hot=attentionFor(multi,4,now),one=attentionFor([items[0]],4,now);
  assert.equal(hot.publisherCount,3);assert.ok(hot.score>one.score);
  assert.equal(attentionFor([{...items[0],publisher:'Science News'},{...items[1],publisher:'Science News Explores'}],3,now).publisherCount,1);

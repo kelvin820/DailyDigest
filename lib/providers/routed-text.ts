@@ -16,7 +16,7 @@ export function textModel(task:'select'|'write'|'review'='write'){
  return route.primary==='google'?(configured&&GOOGLE_TEXT_MODELS.some(model=>model===configured)?configured:route.googleModel):(configured||route.nvidiaModel);
 }
 export type TextRoute={provider:TextProviderName;model:string;fallback:boolean};
-export function createTextProvider(budgetFor:(provider:TextProviderName)=>BudgetPort,options:{
+export function createTextProvider(budgetFor:(provider:TextProviderName,model?:string)=>BudgetPort,options:{
  onInvalidReply?:(reply:InvalidStructuredReply)=>Promise<void>;onRoute?:(route:TextRoute)=>Promise<void>|void;forceFallback?:boolean;
 }={}):TextModelProvider{
  const config=textConfiguration(),backup:TextProviderName=config.primary==='google'?'nvidia':'google';
@@ -27,14 +27,14 @@ export function createTextProvider(budgetFor:(provider:TextProviderName)=>Budget
     const model=provider==='google'?(GOOGLE_TEXT_MODELS.some(model=>model===request.model)?request.model:config.googleModel):(request.model.startsWith('gemini-')?config.nvidiaModel:request.model);
     await options.onRoute?.({provider,model,fallback});
     const settings={maxFormatRepairs:0,responseFormat:'json_schema' as const,onInvalidReply:options.onInvalidReply};
-    const instance=provider==='google'?new GoogleProvider(config.keys.google!,budgetFor(provider),settings):new NvidiaProvider(config.keys.nvidia!,budgetFor(provider),options.onInvalidReply,settings);
+    const instance=provider==='google'?new GoogleProvider(config.keys.google!,budgetFor(provider,model),settings):new NvidiaProvider(config.keys.nvidia!,budgetFor(provider,model),options.onInvalidReply,settings);
     return instance.generateStructured({...request,model});
    };
    if(options.forceFallback&&usable(config.keys[backup]))return run(backup,true);
    try{return await run(config.primary,false);}catch(error){
     // Only explicit HTTP rejections can fail over within the same request.
     // Unknown network/5xx usage keeps the existing acknowledged recovery path.
-    if(!(error instanceof Error)||!(/^(MODEL_HTTP_(?:400|401|403|404)|MODEL_RATE_LIMITED)$/.test(error.message))||!usable(config.keys[backup]))throw error;
+    if(!(error instanceof Error)||!(/^(MODEL_HTTP_(?:400|401|402|403|404)|MODEL_RATE_LIMITED)$/.test(error.message))||!usable(config.keys[backup]))throw error;
     console.warn('text_provider_fallback',{primary:config.primary,backup,code:error.message});
     try{return await run(backup,true);}catch(backupError){console.warn('text_provider_fallback_failed',{provider:backup,code:backupError instanceof Error&&/^[A-Z0-9_]+$/.test(backupError.message)?backupError.message:'MODEL_FAILED'});throw error;}
    }

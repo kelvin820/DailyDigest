@@ -151,7 +151,7 @@ export async function importReviewPacket(store:DocumentStore,id:string,packetId:
  const job:WebJob={version:1,id,createdAt:now,updatedAt:now,issueDate:packet.issueDate,revision:packet.revision,status:'pending',kind:'generate',input:{kind:'generate',issueDate:packet.issueDate,sourceIds:packet.facts.map(f=>f.story_id),direction:''},facts:structuredClone(packet.facts),editions:structuredClone(packet.editions),reviews:structuredClone(packet.reviews),drafts:[],pdfs:[],model:packet.production.model,reviewerModel:packet.production.model,promptHash:executionHash(prompts),promptSnapshot:prompts,imageSnapshots:{},checkpoints:{},activeStep:null,lease:null,error:null,usage:{calls:0,inputTokens:0,outputTokens:0},events:[{at:now,message:'已匯入審核稿與模型複核，使用現有正文製作 PDF，不呼叫模型'}]};
  job.editions.forEach(i=>editionSchema.parse(i));if(!await store.create(jobKey(id),job))throw Error('JOB_CONFLICT');return job;
 }
-export type WorkerOptions={provider?:TextModelProvider;maxModelSteps?:number;repairQuizzes?:boolean;deferPdfs?:boolean;render?:(job:WebJob,edition:typeof editionKeys[number])=>Promise<WebJob['pdfs']>};
+export type WorkerOptions={provider?:TextModelProvider;maxModelSteps?:number;repairQuizzes?:boolean;deferPdfs?:boolean;render?:(job:WebJob,edition:typeof editionKeys[number])=>Promise<WebJob['pdfs']>;generateImage?:(store:DocumentStore,job:WebJob,edition:import('../media/audience').ImageAudience,fact:WebJob['facts'][number])=>Promise<WebJob['imageSnapshots'][string]>};
 export async function retryPromptSnapshot(store:DocumentStore,id:string){
  const job=await store.get<WebJob>(jobKey(id));if(!job)throw Error('NOT_FOUND');
  if(job.status!=='needs_attention'||job.error!=='GENERATION_PROMPTS_CHANGED'||job.activeStep||job.lease&&job.lease.expiresAt>Date.now())throw Error('PROMPT_RETRY_NOT_READY');
@@ -171,7 +171,7 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
   const current=await promptFiles(),prompts=job.editions.length?current:resolvePromptSnapshot(job.promptHash,current,job.promptSnapshot);
   if(!job.editions.length)job.promptSnapshot=prompts;
   let calls=0;const batchStarted=Date.now(),maxSteps=Math.max(1,Math.min(3,options.maxModelSteps??1));
-  const budgetFor=(provider:TextProviderName)=>webBudget(store,id,async(input,output)=>{job.usage.calls++;job.usage.inputTokens+=input;job.usage.outputTokens+=output;},undefined,job.campaignId?{id:job.campaignId,issueDate:job.issueDate}:undefined,provider);
+  const budgetFor=(provider:TextProviderName,usedModel?:string)=>webBudget(store,id,async(input,output)=>{job.usage.calls++;job.usage.inputTokens+=input;job.usage.outputTokens+=output;},undefined,job.campaignId?{id:job.campaignId,issueDate:job.issueDate}:undefined,provider,usedModel);
   const recordInvalid=async(raw:InvalidStructuredReply)=>{
    const key='invalid:'+job.activeStep+':'+raw.attempt,value={status:'success' as const,inputHash:hash({task:raw.task,model:raw.model}),output:raw,outputHash:hash(raw)};
    const prior=job.checkpoints[key];if(prior&&prior.outputHash!==value.outputHash)job.checkpoints['archived:'+key+':'+prior.outputHash]=prior;
@@ -203,17 +203,28 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
    await repairModelQuiz(job,provider,{get:async key=>job.checkpoints[key],set:checkpoint});job.status='needs_review';
   }else if(job.storyTask&&job.storyPrepared){
    const story=job.facts.find(f=>f.story_id===job.storyTask!.storyId)!;
-   const edition=editionKeys.find(e=>job.imageStates?.[e+':'+story.story_id]!=='done');
-   if(!edition){job.status='needs_review';event(job,'獨立故事的三版稿件與三張配圖已完成');}
+   const missing=editionKeys.filter(e=>job.imageStates?.[e+':'+story.story_id]!=='done');
+   if(!missing.length){job.status='needs_review';event(job,'獨立故事的三版稿件與共用配圖已完成');}
    else{
-    const slot=edition+':'+story.story_id;job.imageAttempts??={};job.imageStates??={};job.imageErrors??={};
-    if((job.imageAttempts[slot]??0)>=3)throw Error('AI_IMAGES_INCOMPLETE');
-    if((job.imageRetryAt?.[slot]??0)>Date.now()){job.waitUntil=job.imageRetryAt![slot];return job;}
-    job.imageAttempts[slot]=(job.imageAttempts[slot]??0)+1;job.imageStates[slot]='running';await saveJob(store,job);
-    try{job.imageSnapshots[slot]=await (await import('./web-images')).generateWebImage(store,job,edition,story);job.imageStates[slot]='done';event(job,'完成獨立故事配圖 · '+edition);}
-    catch(error){const code=imageFailureCode(error);job.imageStates[slot]='failed';job.imageErrors[slot]=code;
-     if(!retryableImageError(code))throw error;
-     job.imageRetryAt??={};job.imageRetryAt[slot]=Date.now()+60000;job.waitUntil=job.imageRetryAt[slot];event(job,'配圖暫時失敗，僅續作缺圖 · '+edition);}
+    const existing=editionKeys.map(e=>job.imageStates?.[e+':'+story.story_id]==='done'?job.imageSnapshots[e+':'+story.story_id]:undefined).find(Boolean);
+    if(existing){
+     job.imageStates??={};
+     for(const e of editionKeys){job.imageSnapshots[e+':'+story.story_id]=structuredClone(existing);job.imageStates[e+':'+story.story_id]='done';}
+     job.status='needs_review';event(job,'沿用故事已有配圖供三版共用');
+    }else{
+     const slot='shared:'+story.story_id;job.imageAttempts??={};job.imageStates??={};job.imageErrors??={};
+     if((job.imageAttempts[slot]??0)>=3)throw Error('AI_IMAGES_INCOMPLETE');
+     if((job.imageRetryAt?.[slot]??0)>Date.now()){job.waitUntil=job.imageRetryAt![slot];return job;}
+     job.imageAttempts[slot]=(job.imageAttempts[slot]??0)+1;job.imageStates[slot]='running';await saveJob(store,job);
+     try{
+      const image=await (options.generateImage??(await import('./web-images')).generateWebImage)(store,job,'shared',story);
+      delete job.imageStates[slot];
+      for(const e of editionKeys){job.imageSnapshots[e+':'+story.story_id]=structuredClone(image);job.imageStates[e+':'+story.story_id]='done';}
+      job.status='needs_review';event(job,'完成故事共用配圖（三版共用）');
+     }catch(error){const code=imageFailureCode(error);job.imageStates[slot]='failed';job.imageErrors[slot]=code;
+      if(!retryableImageError(code))throw error;
+      job.imageRetryAt??={};job.imageRetryAt[slot]=Date.now()+60000;job.waitUntil=job.imageRetryAt[slot];event(job,'配圖暫時失敗，僅續作缺圖 · '+code);}
+    }
    }
   }else if(job.input.kind==='news'&&!job.storyTask&&job.facts.length<4){
    const candidate=job.intakeCandidates!.find(c=>!job.facts.some(f=>f.story_id==='news-'+c.id.slice(0,24)))!;
@@ -271,17 +282,36 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
     job.reviews=drafts.flatMap(d=>{const r=d.assessment??job.reviews.find(r=>r.storyId===d.storyId&&r.edition===d.edition);return r?[{...r,storyId:d.storyId,edition:d.edition}]:[];});
    }
    job.editions.forEach(i=>editionSchema.parse(i));event(job,'三版稿件已儲存，開始製作 PDF');await saveJob(store,job);
-  }else if(job.input.kind==='news'&&job.input.imageGeneration&&Object.values(job.imageStates??{}).filter(s=>s==='done').length<12){
-   const slots=editionKeys.flatMap(edition=>job.facts.map(fact=>({edition,fact,key:edition+':'+fact.story_id}))),eligible=slots.filter(s=>job.imageStates?.[s.key]==='failed'&&(job.imageAttempts?.[s.key]??1)<3&&(retryableImageError(job.imageErrors?.[s.key]??'IMAGE_FAILED')||job.imageErrors?.[s.key]==='IMAGE_HTTP_422'&&job.imagePromptRecoverySlots?.includes(s.key)||job.imageErrors?.[s.key]==='IMAGE_BUDGET_EXCEEDED'&&job.imageBudgetRecoverySlots?.includes(s.key)));
-   const slot=slots.find(s=>!job.imageStates?.[s.key])??eligible.find(s=>(job.imageRetryAt?.[s.key]??0)<=Date.now());
-   if(!slot){const later=eligible.map(s=>job.imageRetryAt?.[s.key]??0).filter(t=>t>Date.now());if(later.length){job.waitUntil=Math.min(...later);return job;}throw Error('AI_IMAGES_INCOMPLETE');}
-   delete job.waitUntil;job.imageAttempts??={};job.imageAttempts[slot.key]=(job.imageAttempts[slot.key]??(job.imageStates?.[slot.key]==='failed'?1:0))+1;
-   job.imageStates??={};job.imageStates[slot.key]='running';event(job,'開始 AI 配圖 · '+slot.edition+' · '+slot.fact.story_id);await saveJob(store,job);
-   try{
-    const image=await (await import('./web-images')).generateWebImage(store,job,slot.edition,slot.fact);
-    job.imageSnapshots[slot.key]=image;job.editions.find(i=>i.edition===slot.edition)!.articles.find(a=>a.storyId===slot.fact.story_id)!.image=image;job.imageStates[slot.key]='done';event(job,'完成'+(image.caption?.startsWith('主題')?'主題概念插畫':'配圖')+' · '+slot.edition);
-   }catch(error){const code=imageFailureCode(error);job.imageStates[slot.key]='failed';job.imageErrors??={};job.imageErrors[slot.key]=code;job.imageRetryAt??={};job.imageRetryAt[slot.key]=Date.now()+5*60000;event(job,'AI 配圖尚未完成 · '+slot.edition+' · '+code);console.warn('news_image_failed',{jobId:id,slot:slot.key,code});}
-   await saveJob(store,job);
+  }else if(job.input.kind==='news'&&job.input.imageGeneration&&job.facts.some(f=>editionKeys.some(e=>job.imageStates?.[e+':'+f.story_id]!=='done'))){
+   const pendingFacts=job.facts.filter(f=>editionKeys.some(e=>job.imageStates?.[e+':'+f.story_id]!=='done'));
+   const reused=pendingFacts.find(f=>editionKeys.some(e=>job.imageStates?.[e+':'+f.story_id]==='done'&&job.imageSnapshots[e+':'+f.story_id]));
+   if(reused){
+    const existing=editionKeys.map(e=>job.imageStates?.[e+':'+reused.story_id]==='done'?job.imageSnapshots[e+':'+reused.story_id]:undefined).find(Boolean)!;
+    job.imageStates??={};
+    for(const e of editionKeys){
+     job.imageSnapshots[e+':'+reused.story_id]=structuredClone(existing);
+     const art=job.editions.find(i=>i.edition===e)?.articles.find(a=>a.storyId===reused.story_id);if(art)art.image=structuredClone(existing);
+     job.imageStates[e+':'+reused.story_id]='done';
+    }
+    event(job,'沿用故事已有配圖供三版共用 · '+reused.story_id);await saveJob(store,job);
+   }else{
+    const slots=pendingFacts.map(fact=>({fact,key:'shared:'+fact.story_id})),eligible=slots.filter(s=>job.imageStates?.[s.key]==='failed'&&(job.imageAttempts?.[s.key]??1)<3&&(retryableImageError(job.imageErrors?.[s.key]??'IMAGE_FAILED')||job.imageErrors?.[s.key]==='IMAGE_HTTP_422'&&job.imagePromptRecoverySlots?.includes(s.key)||job.imageErrors?.[s.key]==='IMAGE_BUDGET_EXCEEDED'&&job.imageBudgetRecoverySlots?.includes(s.key)));
+    const slot=slots.find(s=>!job.imageStates?.[s.key])??eligible.find(s=>(job.imageRetryAt?.[s.key]??0)<=Date.now());
+    if(!slot){const later=eligible.map(s=>job.imageRetryAt?.[s.key]??0).filter(t=>t>Date.now());if(later.length){job.waitUntil=Math.min(...later);return job;}throw Error('AI_IMAGES_INCOMPLETE');}
+    delete job.waitUntil;job.imageAttempts??={};job.imageAttempts[slot.key]=(job.imageAttempts[slot.key]??(job.imageStates?.[slot.key]==='failed'?1:0))+1;
+    job.imageStates??={};job.imageStates[slot.key]='running';event(job,'開始 AI 共用配圖 · '+slot.fact.story_id);await saveJob(store,job);
+    try{
+     const image=await (options.generateImage??(await import('./web-images')).generateWebImage)(store,job,'shared',slot.fact);
+     delete job.imageStates[slot.key];
+     for(const e of editionKeys){
+      job.imageSnapshots[e+':'+slot.fact.story_id]=structuredClone(image);
+      const art=job.editions.find(i=>i.edition===e)?.articles.find(a=>a.storyId===slot.fact.story_id);if(art)art.image=structuredClone(image);
+      job.imageStates[e+':'+slot.fact.story_id]='done';
+     }
+     event(job,'完成'+(image.caption?.startsWith('主題')?'主題概念插畫':'故事共用配圖')+'（三版共用）');
+    }catch(error){const code=imageFailureCode(error);job.imageStates[slot.key]='failed';job.imageErrors??={};job.imageErrors[slot.key]=code;job.imageRetryAt??={};job.imageRetryAt[slot.key]=Date.now()+5*60000;event(job,'AI 配圖尚未完成 · '+code);console.warn('news_image_failed',{jobId:id,slot:slot.key,code});}
+    await saveJob(store,job);
+   }
   }else if(options.deferPdfs){
    job.status='needs_review';event(job,'文章與圖片已完成；PDF 將於發布後獨立製作');
   }else{

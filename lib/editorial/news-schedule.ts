@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {getNewsSettings,newsPlanKey,newsRoundKey,emptyNewsPlan,scheduleTimes,type NewsPlan,type NewsRound} from './news-config';
 import {refreshNewsRound,selectNews} from './news';
-import {changeDocument,type DocumentStore} from './web-store';
+import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import {createWebJob,jobKey,releaseKey,jobFingerprint,canPublishWebJob,publishWebJob} from './web-jobs';
 import type {WebJob,WebRelease,WebPdf} from './web-types';
 import {authorizedBackfill} from './backfill';
@@ -21,7 +21,7 @@ export async function researchScheduledNews(store:DocumentStore,date:string){
  const plan=await store.get<NewsPlan>(newsPlanKey(date));if(plan?.jobId||plan?.selectedBy==='manual'&&plan.selectedIds.length===4)return;
  const round=plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
  if(round?.status==='ready'&&round.issueDate===date&&hash(round.settings)===hash(settings)&&Date.now()-Date.parse(round.createdAt)<6*3600000)return;
- await refreshNewsRound(store,date);
+ await refreshNewsRound(store,date,randomUUID(),{compact:true});
 }
 type PreparedJob={skip:true}|{skip:false;id:string};
 type WaitingStock={skip:false;waitingForStock:true;waitUntil:number};
@@ -38,7 +38,14 @@ export async function prepareScheduledJob(store:DocumentStore,date:string,option
  let round=plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
  const manual=!!round&&round.status==='ready'&&plan?.roundId===round.id&&plan.selectedBy==='manual'&&plan.selectedIds.length===4;
  const reusable=round?.status==='ready'&&round.issueDate===date&&round.recommendedIds.length===4&&hash(round.settings)===hash(settings)&&Date.now()-Date.parse(round.createdAt)<6*3600000;
- if(!manual&&!reusable){round=await (options.refresh??refreshNewsRound)(store,date);plan=await store.get<NewsPlan>(newsPlanKey(date));}
+ if(!manual&&!reusable){
+  const stockControl=await store.get<{roundId?:string}>(WEB_PREFIX+'story-stock-control');
+  const stockRound=stockControl?.roundId?await store.get<NewsRound>(newsRoundKey(stockControl.roundId)):null;
+  if(stockRound?.status==='ready'&&stockRound.recommendedIds.length===4&&hash(stockRound.settings)===hash(settings)&&Date.now()-Date.parse(stockRound.createdAt)<24*3600000){
+   const reusedId=randomUUID(),cloned:NewsRound={...structuredClone(stockRound),version:1,id:reusedId,purpose:'publication',issueDate:date,usage:{calls:0,inputTokens:0,outputTokens:0}};
+   await store.create(newsRoundKey(reusedId),cloned);round=cloned;
+  }else{round=await (options.refresh??refreshNewsRound)(store,date,randomUUID(),{compact:true});plan=await store.get<NewsPlan>(newsPlanKey(date));}
+ }
  if(!round)throw Error('NEWS_POOL_TOO_SMALL');
  const ids=manual?plan!.selectedIds:selectStoryMix(round.candidates,date,plan?.selectedBy==='manual'?plan.selectedIds:[]).map(c=>c.id);
  if(ids.length!==4)throw Error('NEWS_POOL_TOO_SMALL');

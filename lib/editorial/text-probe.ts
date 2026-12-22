@@ -14,7 +14,7 @@ export async function probeTextProvider(store:DocumentStore,id:string){
  if(!await store.create(key,entry))throw Error('PROBE_ALREADY_STARTED');
  try{
   await changeDocument(store,WEB_PREFIX+'text-probe-limit:'+taipeiDate(),()=>({version:0,calls:0}),value=>{if(value.calls>=3)throw Error('PROBE_DAILY_LIMIT');value.calls++;});
-  const provider=createTextProvider(name=>webBudget(store,'text-probe:'+id,async(input,output)=>{entry.calls++;entry.inputTokens+=input;entry.outputTokens+=output;},undefined,undefined,name),{onRoute:route=>{entry.route=route;}});
+  const provider=createTextProvider((name,model)=>webBudget(store,'text-probe:'+id,async(input,output)=>{entry.calls++;entry.inputTokens+=input;entry.outputTokens+=output;},undefined,undefined,name,model),{onRoute:route=>{entry.route=route;}});
   await provider.generateStructured({task:'facts',system:'Return the JSON object {"ok":true}. This is a connectivity and structured-output check; no research or commentary.',data:{},schema:z.object({ok:z.literal(true)}).strict(),model:textModel('write'),timeoutMs:20000,maxOutputTokens:64});
   entry.status='ready';
  }catch(error){entry.status='failed';entry.error=error instanceof Error&&/^[A-Z0-9_]+$/.test(error.message)?error.message:'PROBE_FAILED';}

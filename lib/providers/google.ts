@@ -1,8 +1,13 @@
 import {CompatibleProvider,type BudgetPort,type GenerationRequest,type InvalidStructuredReply} from './text';
 
-export const GOOGLE_TEXT_MODELS=['gemini-3.8-flash','gemini-3.7-flash','gemini-3.6-flash','gemini-2.5-flash'] as const;
+export const GOOGLE_TEXT_MODELS=['gemini-3.8-flash','gemini-3.7-flash','gemini-3.6-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash'] as const;
 export const GOOGLE_IMAGE_MODELS=['gemini-nano-banana-2.1','gemini-3.1-flash-image','gemini-3.1-flash-lite-image'] as const;
 export type GoogleImageModel=typeof GOOGLE_IMAGE_MODELS[number];
+export function googleTextRates(model?:string){
+  if(model==='gemini-3.1-flash-lite')return {input:0.25,output:1.5};
+  if(model==='gemini-3.5-flash-lite')return {input:0.3,output:2.5};
+  return {input:1.5,output:7.5};
+}
 export class GoogleProvider extends CompatibleProvider{
   constructor(key:string,budget:BudgetPort,options:{maxFormatRepairs?:number;responseFormat?:'json_object'|'json_schema';onInvalidReply?:(reply:InvalidStructuredReply)=>Promise<void>}={}){
     super('https://generativelanguage.googleapis.com/v1beta/openai',key,budget,

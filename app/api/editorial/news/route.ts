@@ -46,8 +46,8 @@ export async function POST(req:Request){try{
  const input=schema.parse(await requestBody(req)),store=documentStore();
  if(input.action==='inspect')return json(await state(input.issueDate));
  if(input.action==='settings')return json({settings:await saveNewsSettings(store,input.settings)});
- if(input.action==='refresh')return json({round:newsRoundView(await refreshNewsRound(store,input.issueDate,input.id))});
- if(input.action==='preview')return json({round:newsRoundView(await refreshNewsRound(store,input.issueDate,input.id,{preview:true}))});
+ if(input.action==='refresh')return json({round:newsRoundView(await refreshNewsRound(store,input.issueDate,input.id,{compact:true}))});
+ if(input.action==='preview')return json({round:newsRoundView(await refreshNewsRound(store,input.issueDate,input.id,{preview:true,compact:true}))});
  if(input.action==='select')return json({plan:await selectNews(store,input.issueDate,input.roundId,input.ids,input.by)});
  if(input.action==='replace')return json({plan:await replaceNewsStory(store,input.issueDate,input.roundId,input.id,input.reason)});
  if(input.action==='schedule')return json({runId:await startDaily(store,input.issueDate)});

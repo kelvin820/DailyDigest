@@ -73,12 +73,26 @@ export async function prepareStockStory(store:DocumentStore,date:string,now=Date
  await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{
   if(c.lastStartedAt&&now-c.lastStartedAt<3*3600000&&!routeChanged(c))throw Error('STOCK_ALREADY_CLAIMED');c.lastStartedAt=now;c.textRoute=textRoute;delete c.activeId;
  });
+ // Reuse a recent failed stock job whose three-level text already passed
+ // review and only needs its shared illustration, avoiding duplicate text calls.
+ const resumable=[...rows].filter(r=>r.status==='failed'&&!r.claimedFor&&Date.parse(r.createdAt)>now-48*3600000&&!['BUDGET_EXCEEDED','IMAGE_BUDGET_EXCEEDED','USAGE_RECONCILIATION_REQUIRED'].includes(r.error??'')).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+ for(const item of resumable){
+  const job=await store.get<WebJob>(jobKey(item.jobId));
+  if(!job?.storyPrepared||job.activeStep||job.lease&&job.lease.expiresAt>now)continue;
+  for(const [slot,state] of Object.entries(job.imageStates??{}))if(state!=='done')delete job.imageStates![slot];
+  delete job.imageAttempts;delete job.imageErrors;delete job.imageRetryAt;delete job.waitUntil;
+  job.status='pending';job.error=null;job.events.push({at:new Date(now).toISOString(),message:'保留已完成三版稿件，僅補做故事配圖'});
+  await saveJob(store,job);
+  await changeDocument<StoryStock>(store,key(item.id),()=>item,r=>{r.status='preparing';delete r.error;});
+  await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{c.activeId=item.id;});
+  return {id:item.jobId};
+ }
  const plan=await store.get<NewsPlan>(newsPlanKey(date));
  let round=control?.roundDate===date&&control.roundId?await store.get<NewsRound>(newsRoundKey(control.roundId)):plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
  if(!round||round.status!=='ready'||round.issueDate!==date){
   if(control?.roundAttemptDate===date&&!routeChanged(control))return {skip:'research_already_attempted'};
   await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{c.roundAttemptDate=date;});
-  round=await (services.refresh??refreshNewsRound)(store,date,randomUUID(),{preview:true,maxModelRequests:8});
+  round=await (services.refresh??refreshNewsRound)(store,date,randomUUID(),{preview:true,maxModelRequests:4,liveBudget:true,compact:true});
  }
  await changeDocument<StockControl>(store,controlKey,()=>({version:0}),c=>{c.roundDate=date;c.roundId=round!.id;});
  const used=new Set(rows.flatMap(r=>[r.candidate.id,...r.rejectedCandidateIds??[]]));

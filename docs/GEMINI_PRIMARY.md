@@ -18,11 +18,18 @@
 - 沒有調高原日預算、模型次數或 token 上限。Gemini 沒有明確費率設定時，保守以每百萬輸入 US$1.50／輸出 US$7.50 估算，已涵蓋公告的 2027 調價，避免付費主力因缺費率而失去美元上限；這是預算估價，並非帳單金額。[Google 價格](https://aistudio.google.com/docs/pricing#gemini-3.6-flash)。
 - 備稿控制記住供應商／模型路由；NVIDIA 當日研究失敗後，切換 Gemini 可獲一次新路由嘗試。CAS 防止並行重複，不繞過進行中工作、未知用量或原有預算。
 
+## 瘦身與容錯改造（2026-12-22 晚間）
+
+正式觀測到 12/22 12:00 選題消耗 61,478 tokens、12:05 圖片因 `NVIDIA_IMAGE_MODEL` 設定觸發 `IMAGE_PRIORITY_CONFIG`，以及 16:00 Gemini 帳戶預付額度耗盡回傳 `MODEL_HTTP_402` 後，依使用者指示優先完成以下瘦身與容錯改造：
+
+- **文字模型改採 Flash-Lite**：`lib/providers/google.ts` 白名單加入 `gemini-3.5-flash-lite`（US\$0.30 in / US\$2.50 out）與 `gemini-3.1-flash-lite`（US\$0.25 in / US\$1.50 out），`lib/editorial/web-budget.ts` 依實際型號套用準確費率；Production 建議設定 `GEMINI_MODEL=gemini-3.5-flash-lite`。
+- **選題 2 步驟精簡（`compact: true`）**：備稿、每日排程與編輯室選題改為精簡模式：48 篇短摘要初篩 10 篇（1 次）→ 讀正文（2,400 字元）單批評選 10 篇（1 次）→ 程式本地核對原文段落、數字與適讀性，省略對落選稿的二次模型複核與修補迴圈。入選 4 篇仍保留完整來源事實核對與三程度獨立複核。
+- **每日預算與 HTTP 402 防呆**：真實備稿選題傳入 `liveBudget: true` 納入正式每日預算；`HTTP 402` 歸類為 `declined`（保留次數與保守成本，不再誤記為 `unknown` 鎖死 `USAGE_RECONCILIATION_REQUIRED`）。
+- **每故事 1 張共用插畫（每期 4 張）＋ NVIDIA 優先／Gemini 自動備援**：每篇故事僅生成 1 張全年齡適讀概念插畫，自動套用至小學／國中／高中三版；`image-config.ts` 自動 `.trim()` 避免尾端空白造成 `IMAGE_PRIORITY_CONFIG`。先嘗試免費 NVIDIA（`black-forest-labs/flux.2-klein-4b`），若遭 403／設定錯／逾時等失敗且非預算耗盡，自動備援至 Google `gemini-3.1-flash-lite-image`（404 則切 `gemini-3.1-flash-image`）。
+- **斷點續跑與選題重用**：備稿若三版文字已完成（`storyPrepared: true`）僅生圖失敗，下次備稿直接沿用原稿補圖不重寫；排程備援若 24 小時內已有有效備稿選題池，直接複製重用零模型呼叫。
+
 ## 驗證
 
-- 257 項測試、修改範圍 lint、TypeScript 及完整建置通過。
-- 真正 Next HTTP 的隔離測試同時通過 Gemini-only（沒有 NVIDIA key）及 NVIDIA 設定，涵蓋翻譯、快取、圖片隔離及跨期漏刊監測；沒有正式模型用量。
-- 新增只可由平台帳號啟動的內部文字探測 Workflow：一次小型結構化請求、每個 receipt 不重複、每日最多三個 receipt、共用正式預算，沒有公開 app endpoint。伺服器 Secret 留在 Production。
-- 另提供內部有上限的既有出刊巡檢入口，供切換後安全接手等待中的舊 Workflow；不清除 paid checkpoints、健康恢復上限或未知用量。
-
-正式金鑰探測、放行及實際備稿結果待本輪驗證後補記。不能把單元測試或連線探測當成整期已準時出刊。
+- 正式 Gemini Secret 先前已驗證可用：`wrun_41MADRH9C10GM8QAHN0616T9VP`（`ready`、`gemini-3.6-flash`、52 in / 5 out）。
+- 瘦身改動後全套單元測試（262/262，含 `tests/lean-pipeline.test.ts` 新增測試）、修改範圍 ESLint、TypeScript 與完整 Next.js production build 通過。
+- 尚未重新啟動付費生成或宣稱 12/23 已出刊；待使用者確認 Gemini 預付額度、更新 Vercel 環境變數並部署後再進行單篇備稿實測。
