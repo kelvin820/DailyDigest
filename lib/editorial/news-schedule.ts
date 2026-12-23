@@ -25,21 +25,21 @@ export async function researchScheduledNews(store:DocumentStore,date:string){
 }
 type PreparedJob={skip:true}|{skip:false;id:string};
 type WaitingStock={skip:false;waitingForStock:true;waitUntil:number};
-export function prepareScheduledJob(store:DocumentStore,date:string,options:{refresh?:typeof refreshNewsRound;waitForStock:true}):Promise<PreparedJob|WaitingStock>;
-export function prepareScheduledJob(store:DocumentStore,date:string,options?:{refresh?:typeof refreshNewsRound;waitForStock?:false}):Promise<PreparedJob>;
-export async function prepareScheduledJob(store:DocumentStore,date:string,options:{refresh?:typeof refreshNewsRound;waitForStock?:boolean}={}):Promise<PreparedJob|WaitingStock>{
+export function prepareScheduledJob(store:DocumentStore,date:string,options:{refresh?:typeof refreshNewsRound;waitForStock:true;skipStock?:boolean}):Promise<PreparedJob|WaitingStock>;
+export function prepareScheduledJob(store:DocumentStore,date:string,options?:{refresh?:typeof refreshNewsRound;waitForStock?:false;skipStock?:boolean}):Promise<PreparedJob>;
+export async function prepareScheduledJob(store:DocumentStore,date:string,options:{refresh?:typeof refreshNewsRound;waitForStock?:boolean;skipStock?:boolean}={}):Promise<PreparedJob|WaitingStock>{
  const settings=await getNewsSettings(store);if(!settings.autoEnabled||!isPublicationDate(date))return {skip:true as const};
  if(await store.get<WebRelease>(releaseKey(date)))return {skip:true as const};
  let plan=await store.get<NewsPlan>(newsPlanKey(date));
  if(plan?.jobId){const job=await store.get<WebJob>(jobKey(plan.jobId));if(job){await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.lockedAt=new Date().toISOString();});return {skip:false as const,id:job.id};}}
- if(plan?.selectedBy!=='manual'){const stocked=await claimPreparedStories(store,date);if(stocked){const job=(await store.get<WebJob>(jobKey(stocked)))!;await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.jobId=stocked;p.roundId=job.input.kind==='news'?job.input.roundId:null;p.selectedIds=job.input.kind==='news'?job.input.sourceIds:[];p.selectedBy='llm';p.lockedAt=new Date().toISOString();p.updatedAt=new Date().toISOString();p.error=null;});return {skip:false as const,id:stocked};}}
+ if(!options.skipStock&&plan?.selectedBy!=='manual'){const stocked=await claimPreparedStories(store,date);if(stocked){const job=(await store.get<WebJob>(jobKey(stocked)))!;await changeDocument<NewsPlan>(store,newsPlanKey(date),()=>emptyNewsPlan(date),p=>{p.jobId=stocked;p.roundId=job.input.kind==='news'?job.input.roundId:null;p.selectedIds=job.input.kind==='news'?job.input.sourceIds:[];p.selectedBy='llm';p.lockedAt=new Date().toISOString();p.updatedAt=new Date().toISOString();p.error=null;});return {skip:false as const,id:stocked};}}
  const deadline=Date.parse(date+'T'+settings.publishTime+':00+08:00');
- if(options.waitForStock&&Date.now()<deadline-2*3600000&&!(plan?.selectedBy==='manual'&&plan.selectedIds.length===4))return {skip:false as const,waitingForStock:true as const,waitUntil:Math.min(Date.now()+3600000,deadline-2*3600000)};
+ if(!options.skipStock&&options.waitForStock&&Date.now()<deadline-2*3600000&&!(plan?.selectedBy==='manual'&&plan.selectedIds.length===4))return {skip:false as const,waitingForStock:true as const,waitUntil:Math.min(Date.now()+3600000,deadline-2*3600000)};
  let round=plan?.roundId?await store.get<NewsRound>(newsRoundKey(plan.roundId)):null;
  const manual=!!round&&round.status==='ready'&&plan?.roundId===round.id&&plan.selectedBy==='manual'&&plan.selectedIds.length===4;
  const reusable=round?.status==='ready'&&round.issueDate===date&&round.recommendedIds.length===4&&hash(round.settings)===hash(settings)&&Date.now()-Date.parse(round.createdAt)<6*3600000;
  if(!manual&&!reusable){
-  const stockControl=await store.get<{roundId?:string}>(WEB_PREFIX+'story-stock-control');
+  const stockControl=options.skipStock?null:await store.get<{roundId?:string}>(WEB_PREFIX+'story-stock-control');
   const stockRound=stockControl?.roundId?await store.get<NewsRound>(newsRoundKey(stockControl.roundId)):null;
   if(stockRound?.status==='ready'&&stockRound.recommendedIds.length===4&&hash(stockRound.settings)===hash(settings)&&Date.now()-Date.parse(stockRound.createdAt)<24*3600000){
    const reusedId=randomUUID(),cloned:NewsRound={...structuredClone(stockRound),version:1,id:reusedId,purpose:'publication',issueDate:date,usage:{calls:0,inputTokens:0,outputTokens:0}};

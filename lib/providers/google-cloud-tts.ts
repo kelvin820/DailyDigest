@@ -28,9 +28,14 @@ export class GoogleCloudTtsError extends Error{
 
 const usable=(value?:string)=>!!value?.trim()&&value.trim()!=='[SENSITIVE]';
 
-export function googleCloudTtsKey(env:Record<string,string|undefined>=process.env){
+export function dedicatedGoogleCloudTtsKey(env:Record<string,string|undefined>=process.env){
  const dedicated=env.GOOGLE_CLOUD_TTS_API_KEY?.trim()||'';
- if(usable(dedicated))return dedicated;
+ return usable(dedicated)?dedicated:'';
+}
+
+export function googleCloudTtsKey(env:Record<string,string|undefined>=process.env){
+ const dedicated=dedicatedGoogleCloudTtsKey(env);
+ if(dedicated)return dedicated;
  const fallback=env.GEMINI_API_KEY?.trim()||env.GOOGLE_API_KEY?.trim()||'';
  return usable(fallback)?fallback:'';
 }

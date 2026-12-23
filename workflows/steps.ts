@@ -31,7 +31,7 @@ repairDailyQuizzesStep.maxRetries=0;
 export async function loadDailyStep(date:string){'use step';return scheduledPlan(documentStore(),date);}
 export async function researchDailyStep(date:string){'use step';try{await researchScheduledNews(documentStore(),date);}catch{await recordNewsFailure(documentStore(),date,'EARLY_RESEARCH_FAILED_RETRY_AT_SELECTION');}}
 researchDailyStep.maxRetries=0;
-export async function prepareDailyStep(date:string){'use step';return prepareScheduledJob(documentStore(),date,{waitForStock:true});}
+export async function prepareDailyStep(date:string){'use step';return prepareScheduledJob(documentStore(),date,{waitForStock:false,skipStock:true});}
 prepareDailyStep.maxRetries=0;
 export async function recordDailyFailureStep(date:string,code:string){
  'use step';
@@ -74,7 +74,9 @@ export async function publishDailyStep(id:string,publication:{pdfs:WebPdf[];rele
  const current=await documentStore().get<WebJob>(jobKey(id));if(!current||!canPublishWebJob(current))throw Error('PUBLICATION_CHECKS_FAILED');
  await lockLearning(documentStore(),id,learningFingerprint(current));
  const release=await publishScheduledJob(documentStore(),id,{...publication,releasedAt:new Date().toISOString()});invalidateWebReleases();revalidatePath('/');revalidatePath('/issues');revalidatePath('/issues/'+release.issueDate);
- try{await (await import('../lib/editorial/background')).startPublishedPdfs(documentStore(),id,release.fingerprint);}catch{console.warn('published_pdf_start_deferred');}
+ const bg=await import('../lib/editorial/background');
+ try{await bg.startPublishedPdfs(documentStore(),id,release.fingerprint);}catch{console.warn('published_pdf_start_deferred');}
+ try{await bg.startPublishedMedia(documentStore(),release.issueDate);}catch{console.warn('published_media_start_deferred');}
  return release.issueDate;
 }
 export async function loadBackfillStep(id:string){
@@ -97,7 +99,9 @@ export async function manualPublicationPdfStep(id:string,fingerprint:string,edit
 }
 export async function finishManualPublicationStep(id:string,fingerprint:string){
  'use step';const {finishPublication}=await import('../lib/editorial/manual-publication');const release=await finishPublication(documentStore(),id,fingerprint);invalidateWebReleases();revalidatePath('/');revalidatePath('/issues');revalidatePath('/issues/'+release.issueDate);
- try{await (await import('../lib/editorial/background')).startPublishedPdfs(documentStore(),id,release.fingerprint);}catch{console.warn('published_pdf_start_deferred');}
+ const bg=await import('../lib/editorial/background');
+ try{await bg.startPublishedPdfs(documentStore(),id,release.fingerprint);}catch{console.warn('published_pdf_start_deferred');}
+ try{await bg.startPublishedMedia(documentStore(),release.issueDate);}catch{console.warn('published_media_start_deferred');}
  return release.issueDate;
 }
 export async function failManualPublicationStep(id:string,fingerprint:string,error:string){
@@ -135,3 +139,25 @@ export async function recoverScheduledPublicationStep(date:string){
  return inspectPublication(documentStore(),date,{runStatus:async id=>getRun(id).status,start:day=>startDaily(documentStore(),day)});
 }
 recoverScheduledPublicationStep.maxRetries=0;
+
+export async function warmPublishedAudioStep(date:string,edition:typeof editionKeys[number]){
+ 'use step';
+ const store=documentStore();
+ const release=await store.get<import('../lib/editorial/web-types').WebRelease>('dayday:web:v1:release:'+date);
+ const view=release?.editions.find(e=>e.edition===edition);
+ if(!view)return {ready:0,total:0};
+ const {warmEditionAudio}=await import('../lib/media/tts');
+ return warmEditionAudio(store,edition,view.articles);
+}
+warmPublishedAudioStep.maxRetries=0;
+
+export async function warmPublishedGlossaryStep(date:string,edition:typeof editionKeys[number]){
+ 'use step';
+ const store=documentStore();
+ const release=await store.get<import('../lib/editorial/web-types').WebRelease>('dayday:web:v1:release:'+date);
+ const view=release?.editions.find(e=>e.edition===edition);
+ if(!view)return {status:'skipped' as const,warmed:0,total:0};
+ const {warmEditionGlossary}=await import('../lib/reader/word-glossary');
+ return warmEditionGlossary(store,date,edition,view.articles);
+}
+warmPublishedGlossaryStep.maxRetries=0;

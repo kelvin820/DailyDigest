@@ -23,7 +23,7 @@ test('three-day trial window is preserved and daily cadence resumes from 2026-12
 });
 test('one publication is prepared a day ahead; off-days do not select, generate or trigger false deadline alerts',async()=>{
  const store=new Memory(),plan=await scheduledPlan(store,'2026-12-11');
- assert.equal(plan.enabled,true);assert.equal(plan.researchAt,'2026-12-09T22:30:00.000Z');assert.equal(plan.prepareAt,'2026-12-10T01:00:00.000Z');assert.equal(plan.publishAt,'2026-12-11T04:00:00.000Z');
+ assert.equal(plan.enabled,true);assert.equal(plan.researchAt,'2026-12-09T19:30:00.000Z');assert.equal(plan.prepareAt,'2026-12-09T22:00:00.000Z');assert.equal(plan.publishAt,'2026-12-11T00:00:00.000Z');
  assert.equal((await scheduledPlan(store,'2026-12-09')).enabled,false);let called=false;
  await researchScheduledNews(store,'2026-12-09');assert.deepEqual(await prepareScheduledJob(store,'2026-12-09',{refresh:async()=>{called=true;throw Error('must not generate');}}),{skip:true});assert.equal(called,false);
  const state=await publicationStatus(store,'2026-12-09',Date.parse('2026-12-09T10:00:00Z'));assert.equal(state.status,'not_scheduled');assert.equal(state.nextIssueDate,'2026-12-11');assert.equal(evaluatePublicationMonitor(state).healthy,true);

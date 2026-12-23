@@ -5,6 +5,7 @@ import type {Edition} from '../config/editions';
 import type {ArticleView} from '../lib/schemas/edition';
 import {cardId,type LearningState} from '../lib/reader/learning';
 import type {WordLookup} from '../lib/reader/word-lookup';
+import type {ArticleGlossaryMap} from '../lib/reader/word-glossary';
 
 export type SelectedWordTarget={
  article:ArticleView;
@@ -42,6 +43,7 @@ export function WordLookupPopover({
  date,
  edition,
  liveLookup,
+ preloadedGlossary,
  cards,
  onSaveCustomWord,
  onClose,
@@ -50,6 +52,7 @@ export function WordLookupPopover({
  date:string;
  edition:Edition;
  liveLookup:boolean;
+ preloadedGlossary?:Record<string,ArticleGlossaryMap>;
  cards:LearningState['cards'];
  onSaveCustomWord:(storyId:string,item:{term:string;definitionEn:string;meaningZhHant:string;example?:string})=>void;
  onClose:()=>void;
@@ -103,7 +106,13 @@ export function WordLookupPopover({
   if(!target)return;
   const cleaned=normalizeClientWord(target.word);
   if(!cleaned){setState({status:'unavailable',message:'這不是可查詢的英文單字。'});return;}
-  // 1. Instant match against the article's built-in curated vocabulary.
+  // 1. Instant match against pre-generated full-article contextual glossary (0ms, includes IPA & POS).
+  const preloaded=preloadedGlossary?.[target.article.storyId]?.[cleaned];
+  if(preloaded){
+   setState({status:'ready',source:'ai',sentence:target.sentence,lookup:preloaded});
+   return;
+  }
+  // 2. Instant match against the article's built-in curated vocabulary.
   const glossary=target.article.vocabulary.find(v=>{
    const termLower=v.term.toLowerCase();
    return termLower===cleaned||termLower.split(/\s+/).includes(cleaned);
@@ -168,7 +177,7 @@ export function WordLookupPopover({
    }
   })();
   return()=>controller.abort();
- },[target,date,edition,liveLookup]);
+ },[target,date,edition,liveLookup,preloadedGlossary]);
 
  if(!target)return null;
 

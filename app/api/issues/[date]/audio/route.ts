@@ -34,11 +34,11 @@ export async function GET(request:Request,{params}:{params:Promise<{date:string}
   }
   const cacheControl=accountsEnabled()?'private, max-age=3600':'public, max-age=86400, s-maxage=86400, stale-while-revalidate=600';
   if(result.bytes){
-   return new Response(new Uint8Array(result.bytes),{headers:{'Content-Type':result.contentType,'Cache-Control':cacheControl,'X-DayDay-Audio-Model':result.model}});
+   return new Response(new Uint8Array(result.bytes),{headers:{'Content-Type':result.contentType,'Content-Length':String(result.bytes.length),'Accept-Ranges':'bytes','Cache-Control':cacheControl,'X-DayDay-Audio-Model':result.model}});
   }
   const {data,error}=await serviceDatabase().storage.from('issue-files').download(result.path);
   if(error||!data)return json({error:'AUDIO_UNAVAILABLE'},503);
-  return new Response(data,{headers:{'Content-Type':result.contentType,'Cache-Control':cacheControl,'X-DayDay-Audio-Model':result.model}});
+  return new Response(data,{headers:{'Content-Type':result.contentType,'Content-Length':String(data.size),'Accept-Ranges':'bytes','Cache-Control':cacheControl,'X-DayDay-Audio-Model':result.model}});
  }catch(error){
   const code=error instanceof Error?error.message:'';
   if(code==='LOGIN_REQUIRED')return json({error:'LOGIN_REQUIRED'},401);

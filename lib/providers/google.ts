@@ -16,8 +16,8 @@ export class GoogleProvider extends CompatibleProvider{
       {responseFormat:'json_object',reasoningEffort:'low',...options});
   }
   override generateStructured<T>(input:GenerationRequest<T>){
-    // Gemini's completion limit includes thinking; reserve and account that space too.
-    return super.generateStructured({...input,maxOutputTokens:input.maxOutputTokens+1024});
+    // Gemini's completion limit includes thinking; reserve that space only when thinking is active.
+    return super.generateStructured({...input,maxOutputTokens:input.disableThinking?input.maxOutputTokens:input.maxOutputTokens+1024});
   }
 }
 

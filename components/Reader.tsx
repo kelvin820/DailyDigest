@@ -15,10 +15,11 @@ import {ArticleShare,CompletionShare} from './ArticleShare';
 import {streak} from '../lib/reader/learning';
 import {AccountSync} from './AccountSync';
 import {SiteFooter} from './SiteFooter';
-import {nextPublicationDate,nextPublicationAfter} from '../config/publication-cadence.mjs';
+import {nextPublicationDate,nextPublicationAfter,publicationCadence,formatPublishTimeZh} from '../config/publication-cadence.mjs';
 import {ArticleTranslation} from './ArticleTranslation';
 import {PdfDownloads} from './PdfDownloads';
 import {WordLookupPopover,type SelectedWordTarget} from './WordLookupPopover';
+import type {ArticleGlossaryMap} from '../lib/reader/word-glossary';
 import {LevelCompare} from './LevelCompare';
 
 export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scope:string;currentDate:string;storyId?:string}){
@@ -32,6 +33,19 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     allowAiAudio:isPublished,
   });
   const [selectedWord,setSelectedWord]=useState<SelectedWordTarget|null>(null);
+  const [preloadedGlossary,setPreloadedGlossary]=useState<Record<string,ArticleGlossaryMap>>({});
+  useEffect(()=>{
+    if(!isPublished)return;
+    const controller=new AbortController();
+    setPreloadedGlossary({});
+    fetch(`/api/issues/${encodeURIComponent(issue.issueDate)}/glossary?edition=${encodeURIComponent(issue.edition)}`,{signal:controller.signal})
+      .then(r=>r.ok?r.json():null)
+      .then((data:{articles?:Record<string,ArticleGlossaryMap>}|null)=>{
+        if(data?.articles&&!controller.signal.aborted)setPreloadedGlossary(data.articles);
+      })
+      .catch(()=>{/* fallback seamlessly to on-demand word lookup */});
+    return()=>controller.abort();
+  },[isPublished,issue.issueDate,issue.edition]);
   const conf=editions[issue.edition],count=issue.articles.length,cn=count===4?'四':'八';
   const planned=nextPublicationDate(currentDate),nextDate=planned<=issue.issueDate?nextPublicationAfter(issue.issueDate):planned;
   const firstUnread=issue.articles.find(a=>!read.includes(a.storyId));
@@ -71,12 +85,12 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <header className="masthead">
       <div className="masthead-top">
         <span>THE WORLD, A LITTLE EVERY DAY.</span>
-        <span>{issue.isDemo?'SAMPLE ISSUE':issue.reviewCopy?'PREVIEW EDITION':'每日出刊 · 中午 12:00'}</span>
+        <span>{issue.isDemo?'SAMPLE ISSUE':issue.reviewCopy?'PREVIEW EDITION':`每日出刊 · ${formatPublishTimeZh()}`}</span>
       </div>
       <h1>{issue.edition==='senior'?'DAILY DIGEST':<span className="masthead-wordmark">DAILY DIGEST</span>}</h1>
       <div className="dateline">
         <span>{issue.issueDate} · TAIPEI</span>
-        <span>{issue.isDemo?'虛構樣刊':issue.reviewCopy?'尚未正式發布':`下期 ${nextDate} 中午 12:00`}</span>
+        <span>{issue.isDemo?'虛構樣刊':issue.reviewCopy?'尚未正式發布':`下期 ${nextDate} ${formatPublishTimeZh()}`}</span>
         <span>EDITION / {conf.name.toUpperCase()}</span>
       </div>
     </header>
@@ -153,7 +167,7 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <div className="end-note">
       <span>✦</span>
       <h2>{read.length===count?'本期的'+cn+'則，讀完了！':'A little reading. A wider world.'}</h2>
-      <p>{read.length===count?`辛苦了！下一期 ${nextDate} 中午 12:00 見，也可以先複習生詞。`:'每天四篇世界新聞，用適合你的英文認識世界。'}</p>
+      <p>{read.length===count?`辛苦了！下一期 ${nextDate} ${formatPublishTimeZh()} 見，也可以先複習生詞。`:'每天四篇世界新聞，用適合你的英文認識世界。'}</p>
     </div>
 
     <VocabularyNotebook key={scope+':'+profile} state={learning} today={today} onBegin={progress.beginReview} onAnswer={progress.answerReview} onRemove={progress.removeWord}/>
@@ -172,6 +186,7 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
       date={issue.issueDate}
       edition={issue.edition}
       liveLookup={isPublished}
+      preloadedGlossary={preloadedGlossary}
       cards={learning.cards}
       onSaveCustomWord={progress.saveCustomWord}
       onClose={closeWordPopover}

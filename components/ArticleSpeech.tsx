@@ -134,11 +134,11 @@ export function useArticleSpeech(context:string,options:{issueDate?:string;editi
   const cached=audioCacheRef.current.get(cacheKey);
   if(cached)return cached;
   const endpoint=`/api/issues/${encodeURIComponent(options.issueDate!)}/audio?edition=${encodeURIComponent(options.edition!)}&storyId=${encodeURIComponent(storyId)}`;
-  for(let attempt=0;attempt<2;attempt++){
+  for(let attempt=0;attempt<4;attempt++){
    const res=await fetch(endpoint,{signal});
-   if(res.status===202&&attempt===0){
+   if(res.status===202&&attempt<3){
     await new Promise<void>((resolve,reject)=>{
-     const timer=window.setTimeout(resolve,2500);
+     const timer=window.setTimeout(resolve,1500);
      signal.addEventListener('abort',()=>{window.clearTimeout(timer);reject(new DOMException('Aborted','AbortError'));},{once:true});
     });
     continue;
@@ -184,6 +184,7 @@ export function useArticleSpeech(context:string,options:{issueDate?:string;editi
     setLoadingStory(null);
     if(objectUrl){
      const audio=new Audio(objectUrl);
+     audio.preload='auto';
      audio.playbackRate=rate;
      audio.onloadedmetadata=()=>setDuration(Number.isFinite(audio.duration)?audio.duration:0);
      audio.ontimeupdate=()=>setCurrentTime(audio.currentTime);

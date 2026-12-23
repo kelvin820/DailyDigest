@@ -1,6 +1,6 @@
 import {start,getRun} from 'workflow/api';
 import {HookConflictError} from 'workflow/errors';
-import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manualPublicationWorkflow,publishedPdfWorkflow,stockStoryWorkflow} from '../../workflows/edition';
+import {dailyEditionWorkflow,generateEditionWorkflow,backfillWeekWorkflow,manualPublicationWorkflow,publishedPdfWorkflow,publishedMediaWorkflow,stockStoryWorkflow} from '../../workflows/edition';
 import {campaignKey,type BackfillCampaign} from './backfill';
 import {changeDocument,WEB_PREFIX,type DocumentStore} from './web-store';
 import {newsPlanKey,emptyNewsPlan,type NewsPlan} from './news-config';
@@ -57,4 +57,14 @@ export async function startStockPreparation(date:string,slot:number){
  const token='dayday:story-stock:v1:'+date+':'+slot;
  try{return (await start(stockStoryWorkflow,[date],{experimental_hook:{token,experimental_minRetention:'7 days'}})).runId;}
  catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;return e.conflictingRunId;}
+}
+
+export async function startPublishedMedia(store:DocumentStore,date:string,attempt=0){
+ const key=WEB_PREFIX+'workflow:published-media:'+date;
+ const token='dayday:published-media:v1:'+date+(attempt?':retry:'+attempt:'');
+ let runId:string;
+ try{runId=(await start(publishedMediaWorkflow,[date],{experimental_hook:{token,experimental_minRetention:'7 days'}})).runId;}
+ catch(e){if(!HookConflictError.is(e)||!e.conflictingRunId)throw e;runId=e.conflictingRunId;}
+ await changeDocument<{version:number;runId:string}>(store,key,()=>({version:0,runId}),v=>{v.runId=runId;});
+ return runId;
 }

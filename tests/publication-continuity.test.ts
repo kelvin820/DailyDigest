@@ -39,8 +39,8 @@ test('an unresolved missing issue stays unhealthy on rest days and during the ne
  const off=await monitorPublication(store,'2026-12-22',now);
  assert.equal(off.healthy,false);assert.equal(off.date,'2026-12-20');assert.equal(off.checkedDate,'2026-12-22');assert.equal(off.reason,'publication_overdue');assert.equal(off.nextIssueDate,'2026-12-23');
  assert.equal(off.errorCode,'MODEL_HTTP_403');
- const beforeNoon=await monitorPublication(store,'2026-12-23',Date.parse('2026-12-23T02:00:00Z'));
- assert.equal(beforeNoon.healthy,false);assert.equal(beforeNoon.date,'2026-12-20');
+ const beforePublish=await monitorPublication(store,'2026-12-23',Date.parse('2026-12-22T23:00:00Z'));
+ assert.equal(beforePublish.healthy,false);assert.equal(beforePublish.date,'2026-12-20');
  published(store,'2026-12-20');
  assert.equal((await monitorPublication(store,'2026-12-22',now)).healthy,true);
  assert.equal((await monitorPublication(new Memory(),'2026-12-10',Date.parse('2026-12-10T04:00:00Z'))).healthy,true);

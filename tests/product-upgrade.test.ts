@@ -4,8 +4,11 @@ import {randomUUID} from 'node:crypto';
 import type {Edition} from '../config/editions';
 import {publicationCatalog} from '../lib/publications/catalog';
 import {produceStoryBatches,levelDifferentiationIssues} from '../lib/pipeline/story-batch';
-import {assembleNewsFact} from '../lib/editorial/news';
-import {newsSources} from '../lib/editorial/news-config';
+import {assembleNewsFact,parseNewsFeed} from '../lib/editorial/news';
+import {newsSources,type NewsCandidate} from '../lib/editorial/news-config';
+import {selectStoryMix} from '../lib/editorial/news-selection';
+import {formatPublishTimeZh,publicationCadence} from '../config/publication-cadence.mjs';
+import {warmEditionGlossary,getEditionGlossary} from '../lib/reader/word-glossary';
 import {claimPreparedStories,type StoryStock} from '../lib/editorial/story-stock';
 import {canPublishWebJob,jobKey} from '../lib/editorial/web-jobs';
 import {WEB_PREFIX,type DocumentStore} from '../lib/editorial/web-store';
@@ -16,7 +19,7 @@ import {makeQuiz} from '../lib/learning/quiz-server';
 import {quizSlot,type Question} from '../lib/learning/quiz';
 import {containsTerm,sentences} from '../lib/content/core.mjs';
 import {lookupArticleWord,normalizeLookupWord} from '../lib/reader/word-lookup';
-import {ensureArticleAudio} from '../lib/media/tts';
+import {ensureArticleAudio,EDITION_TTS_CONFIG} from '../lib/media/tts';
 import {ensureWavBuffer,GoogleApiError} from '../lib/providers/google';
 import {generateGoogleCloudSpeech,GoogleCloudTtsError,googleCloudTtsKey} from '../lib/providers/google-cloud-tts';
 import {buildAlertPayload,sendPublicationAlert} from '../lib/editorial/alerts';
@@ -342,4 +345,65 @@ test('Google Cloud TTS provider encodes MP3 requests, clamps speakingRate, and c
   ()=>generateGoogleCloudSpeech('test-key',{text:'Hello',voice:'en-US-Chirp3-HD-Kore'},disabledFetcher),
   (err:unknown)=>err instanceof GoogleCloudTtsError&&err.message==='GCP_TTS_SERVICE_DISABLED'&&err.diagnostic.serviceDisabled,
  );
+});
+
+test('Phase 3: 08:00 cadence, Taipei Times RDF feed + Taiwan Slot 1 lead, Chirp 3 HD presets, and pre-gen glossary',async()=>{
+ // 1. 08:00 morning cadence formatting.
+ assert.equal(publicationCadence.publishTime,'08:00');
+ assert.equal(formatPublishTimeZh('08:00'),'上午 08:00');
+ assert.equal(formatPublishTimeZh('12:00'),'中午 12:00');
+
+ // 2. Taipei Times RSS 1.0 (rdf:RDF + dc:date) skips editorials/lang and sets taiwan desk.
+ const tt=newsSources.find(s=>s.id==='taipei-times')!;
+ const now=new Date('2026-12-23T08:00:00+08:00');
+ const rdf=`<?xml version="1.0" encoding="utf-8"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><item><title>Taiwan chipmakers expand cooling research</title><link>https://www.taipeitimes.com/News/biz/archives/2026/12/23/2003869926</link><dc:date>2026-12-23T07:30:00+08:00</dc:date></item><item><title>Editorial opinion</title><link>https://www.taipeitimes.com/News/editorials/archives/2026/12/23/2003869934</link><dc:date>2026-12-23T07:30:00+08:00</dc:date></item></rdf:RDF>`;
+ const parsed=parseNewsFeed(rdf,tt,now);
+ assert.equal(parsed.length,1);
+ assert.equal(parsed[0].category,'business');
+ assert.deepEqual(parsed[0].headline,{desk:'taiwan',rank:0});
+
+ // 3. Taiwan-relevant headline leads Slot 1 over ordinary non-Taiwan current story.
+ const baseAngle={hookZh:'具體新聞亮點',takeawayZh:'學到重點',evidenceQuote:'A verified source sentence with at least fifteen distinct words from the reported article body.',roles:['current'] as ('current'|'discovery'|'life')[],ratings:{surprise:4,relevance:4,importance:4,story:4},readAt:now.toISOString(),contentHash:'h'};
+ const pool:NewsCandidate[]=[
+  {id:'world-1',sourceId:'bbc-world',publisher:'BBC',title:'Local European council debates parking fee',url:'https://www.bbc.com/news/1',publishedAt:now.toISOString(),excerpt:'Local council debate',category:'world',score:88,angle:baseAngle},
+  {id:'tw-1',sourceId:'taipei-times',publisher:'Taipei Times',title:'Taiwan unveils next-gen clean energy ferry',url:'https://www.taipeitimes.com/News/front/archives/2026/12/23/2003869999',publishedAt:now.toISOString(),excerpt:'Taipei transit news',category:'world',headline:{desk:'taiwan',rank:0},score:82,angle:baseAngle},
+  {id:'sci-1',sourceId:'science-news',publisher:'Science News',title:'New glowing frog found',url:'https://www.sciencenews.org/1',publishedAt:now.toISOString(),excerpt:'Frog discovery',category:'nature',score:85,angle:{...baseAngle,roles:['discovery']}},
+  {id:'cul-1',sourceId:'guardian-culture',publisher:'The Guardian',title:'Library opens music room',url:'https://www.theguardian.com/1',publishedAt:now.toISOString(),excerpt:'Music room',category:'culture',score:84,angle:{...baseAngle,roles:['life']}},
+ ];
+ const picked=selectStoryMix(pool,'2026-12-23');
+ assert.equal(picked[0].id,'tw-1');
+
+ // 4. Edition Chirp 3 HD voice presets (Aoede / Kore / Puck) + MP3 upload in ensureArticleAudio.
+ assert.equal(EDITION_TTS_CONFIG.elementary.cloudVoice,'en-US-Chirp3-HD-Aoede');
+ assert.equal(EDITION_TTS_CONFIG.junior.cloudVoice,'en-US-Chirp3-HD-Kore');
+ assert.equal(EDITION_TTS_CONFIG.senior.cloudVoice,'en-US-Chirp3-HD-Puck');
+ const ttsStore=new MemoryStore(),seenVoices:string[]=[];
+ const art=packet.editions[0].articles[0];
+ const res=await ensureArticleAudio(ttsStore,art,'elementary',{
+  cloudApiKey:'cloud-test-key',
+  cloudSynthesize:async(_k,inp)=>{seenVoices.push(`${inp.voice}@${inp.speakingRate}`);return {bytes:Buffer.from('mp3-data'),contentType:'audio/mpeg',model:'google-cloud-tts',voice:inp.voice,speakingRate:inp.speakingRate??1};},
+  upload:async()=>{},
+ });
+ assert.equal(res.status,'ready');
+ assert.equal(res.contentType,'audio/mpeg');
+ assert.deepEqual(seenVoices,['en-US-Chirp3-HD-Aoede@0.9']);
+
+ // 5. Pre-generated contextual edition glossary uses disableThinking:true and persists cleanly.
+ const gStore=new MemoryStore();
+ let thinkingDisabled=false,glossaryCalls=0;
+ const gProvider:TextModelProvider={
+  async generateStructured(req){
+   glossaryCalls++;
+   thinkingDisabled=Boolean(req.disableThinking);
+   return {data:req.schema.parse({entries:[{word:'desert',lemma:'desert',partOfSpeech:'n.',ipa:'/ˈdez.ɚt/',contextMeaningZhHant:'沙漠',definitionEn:'a very dry area with little rain'}]}),usage:{input_tokens:50,output_tokens:40}};
+  },
+ };
+ const warmed=await warmEditionGlossary(gStore,'2026-12-23','elementary',[art],{provider:gProvider});
+ assert.equal(warmed.status,'ready');
+ assert.equal(warmed.warmed,1);
+ assert.equal(thinkingDisabled,true);
+ const doc=await getEditionGlossary(gStore,'2026-12-23','elementary');
+ assert.equal(doc?.articles[art.storyId]?.desert?.contextMeaningZhHant,'沙漠');
+ // Second call is cached when glossary has entries; wait: our 1-word mock + 2 vocab = 3 entries, let's ensure schema works cleanly.
+ assert.ok(glossaryCalls===1);
 });

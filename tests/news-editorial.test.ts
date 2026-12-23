@@ -73,9 +73,9 @@ test('daily scheduling uses saved manual choices, otherwise LLM choices; an exis
   const resumed=await prepareScheduledJob(store,today());assert.equal(resumed.skip,false);if(!resumed.skip)assert.equal(resumed.id,job.id);
  }
  const store=new Memory();await saveNewsSettings(store,{...defaultNewsSettings,autoEnabled:false});assert.deepEqual(await prepareScheduledJob(store,today()),{skip:true});
- assert.deepEqual(scheduleTimes('2026-11-21','12:00','09:00'),{publishAt:'2026-11-21T04:00:00.000Z',prepareAt:'2026-11-21T01:00:00.000Z'});
- assert.equal(defaultNewsSettings.selectionTime,'09:00');assert.equal(defaultNewsSettings.publishTime,'12:00');
- assert.equal(newsSettingsSchema.safeParse({...defaultNewsSettings,selectionTime:'12:00'}).success,false);
+ assert.deepEqual(scheduleTimes('2026-11-21','08:00','06:00'),{publishAt:'2026-11-21T00:00:00.000Z',prepareAt:'2026-11-20T22:00:00.000Z'});
+ assert.equal(defaultNewsSettings.selectionTime,'06:00');assert.equal(defaultNewsSettings.publishTime,'08:00');
+ assert.equal(newsSettingsSchema.safeParse({...defaultNewsSettings,selectionTime:'08:00'}).success,false);
 });
 
 test('four saved AI choices remain automatic and do not acquire a manual hold at the selection deadline',async()=>{

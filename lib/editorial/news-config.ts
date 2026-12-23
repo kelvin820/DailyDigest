@@ -23,17 +23,20 @@ export const newsSources=[
  {id:'bbc-business',name:'BBC · 全球財經大事',publisher:'BBC',feed:'https://feeds.bbci.co.uk/news/business/rss.xml',feedDomains:['feeds.bbci.co.uk'],domains:['www.bbc.com','www.bbc.co.uk','bbc.com','bbc.co.uk'],categories:['business','technology'],headlineDesk:'business',terms:'https://www.bbc.co.uk/usingthebbc/terms/',mode:'facts'},
  {id:'guardian-business',name:'The Guardian · 財經大事',publisher:'The Guardian',feed:'https://www.theguardian.com/business/rss',feedDomains:['www.theguardian.com'],domains:['www.theguardian.com'],categories:['business'],headlineDesk:'business',terms:'https://www.theguardian.com/help/feeds',mode:'facts'},
  {id:'focus-taiwan',name:'Focus Taiwan · 台灣新聞（中央社英文）',publisher:'Focus Taiwan',feed:'https://feeds.feedburner.com/rsscna/engnews/',feedDomains:['feeds.feedburner.com'],domains:['focustaiwan.tw','www.focustaiwan.tw'],categories:['world','culture','business'],headlineDesk:'taiwan',terms:'https://focustaiwan.tw/',mode:'facts'},
+ {id:'taipei-times',name:'Taipei Times · 台灣新聞（台北時報英文）',publisher:'Taipei Times',feed:'https://www.taipeitimes.com/xml/index.rss',feedDomains:['www.taipeitimes.com'],domains:['www.taipeitimes.com','taipeitimes.com'],categories:['world','business','culture'],headlineDesk:'taiwan',terms:'https://www.taipeitimes.com/',mode:'facts'},
 ] as const;
 export type NewsSource=typeof newsSources[number];
 export const newsSettingsSchema=z.object({sourceIds:z.array(z.string()).min(1).max(newsSources.length).refine(a=>new Set(a).size===a.length&&a.every(id=>newsSources.some(s=>s.id===id))),topicIds:z.array(z.enum(['world','culture','nature','technology','science','business'])).min(1).max(6).refine(a=>new Set(a).size===a.length),autoEnabled:z.boolean(),publishTime:z.string().regex(/^(0[2-9]|1\d|2[0-3]):[0-5]\d$/),selectionTime:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(),direction:z.string().trim().max(1200)}).strict().refine(s=>!s.selectionTime||s.selectionTime<s.publishTime,{message:'Selection must precede publication',path:['selectionTime']});
 export type NewsSettings=z.infer<typeof newsSettingsSchema>;
-export const defaultNewsSettings:NewsSettings={sourceIds:newsSources.filter(s=>s.id!=='nasa').map(s=>s.id),topicIds:Object.keys(newsTopics) as NewsCategory[],autoEnabled:true,selectionTime:'09:00',publishTime:'12:00',direction:'優先選具體、有驚喜、與生活有關的新聞、有趣故事與新發現；避免整期都是機構公告。'};
+export const defaultNewsSettings:NewsSettings={sourceIds:newsSources.filter(s=>s.id!=='nasa').map(s=>s.id),topicIds:Object.keys(newsTopics) as NewsCategory[],autoEnabled:true,selectionTime:'06:00',publishTime:'08:00',direction:'以台灣相關頭條新聞為主，融合海外重大新聞、新奇科技與科學生活趣聞；與台灣無關的外國國內政治爭議降低優先順序，避免整期都是機構公告。'};
 export const newsSettingsKey=WEB_PREFIX+'news:settings';
 export async function getNewsSettings(store:DocumentStore){
  const row=await store.get<{version:number;settings:NewsSettings}>(newsSettingsKey);if(!row)return structuredClone(defaultNewsSettings);
  const settings=newsSettingsSchema.parse(row.settings),legacy=['bbc-world','bbc-tech','guardian-life','guardian-tech','guardian-world','guardian-culture','guardian-discovery','smithsonian','global-voices'];
- // Upgrade only the previous untouched default pool. Preserve every custom subset.
- const previousPools=[legacy,[...legacy,'science-explores','science-news','mongabay']];
+ // Upgrade only the previous untouched default pools. Preserve every custom subset.
+ const withScience=[...legacy,'science-explores','science-news','mongabay'];
+ const withFocusTaiwan=[...withScience,'bbc-headlines','bbc-business','guardian-business','focus-taiwan'];
+ const previousPools=[legacy,withScience,withFocusTaiwan];
  if(previousPools.some(pool=>settings.sourceIds.length===pool.length&&pool.every(id=>settings.sourceIds.includes(id))))settings.sourceIds=[...defaultNewsSettings.sourceIds];
  return settings;
 }

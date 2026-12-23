@@ -1,4 +1,4 @@
-import type {Metadata} from 'next';
+import type {Metadata,Viewport} from 'next';
 import Script from 'next/script';
 import {siteUrl} from '../lib/site-url';
 import './globals.css';
@@ -25,6 +25,13 @@ export const metadata:Metadata={
   description:'每天四篇世界新聞，國小 A1、國中 A2、高中 B1 三種英文分級閱讀。',
  },
  ...(process.env.VERCEL_ENV==='preview'?{robots:{index:false,follow:false}}:{}),
+};
+
+export const viewport:Viewport={
+ width:'device-width',
+ initialScale:1,
+ viewportFit:'cover',
+ themeColor:'#F7E2D2',
 };
 
 export default function Layout({children}:{children:React.ReactNode}){

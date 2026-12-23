@@ -5,6 +5,7 @@ import type {ArticleView} from '../lib/schemas/edition';
 import type {Edition} from '../config/editions';
 import type {ReactNode} from 'react';
 import {cardId,categoryLabels,dueCards,recommendStories,streak,weeklySummary,type LearningState,type StorySummary} from '../lib/reader/learning';
+import {publicationCadence} from '../config/publication-cadence.mjs';
 
 export function ReadingStatus({
   state,today,complete,completionAt,currentIssue,count,remaining,continueHref,nextDate,
@@ -24,7 +25,7 @@ export function ReadingStatus({
         {check.milestone&&<span className="reading-milestone" role="status">· 達成 {check.milestone} 天里程碑！</span>}
       </div>
       <div className="reading-status-actions">
-        {complete?<span className="reading-complete-inline" role="status">✓ 本期 {count} 篇已完成{nextDate?` · 下期 ${nextDate} 12:00`:''}</span>:
+        {complete?<span className="reading-complete-inline" role="status">✓ 本期 {count} 篇已完成{nextDate?` · 下期 ${nextDate} ${publicationCadence.publishTime}`:''}</span>:
           continueHref&&<a className="continue-reading" href={continueHref}>繼續閱讀（剩 {remaining} 篇）↓</a>}
       </div>
     </div>

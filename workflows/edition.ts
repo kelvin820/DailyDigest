@@ -1,5 +1,19 @@
 import {sleep} from 'workflow';
-import {advanceEditionStep,collectStoriesStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,finishManualPublicationStep,failManualPublicationStep,releasedPdfStep,finishReleasedPdfsStep,prepareStockStep,finishStockStep,probeTextProviderStep,recoverScheduledPublicationStep} from './steps';
+import {advanceEditionStep,collectStoriesStep,loadDailyStep,prepareDailyStep,recordDailyFailureStep,publicationStep,publishDailyStep,loadBackfillStep,prepareBackfillStep,reportBackfillStep,finishBackfillStep,verifyManualPublicationStep,finishManualPublicationStep,failManualPublicationStep,releasedPdfStep,finishReleasedPdfsStep,prepareStockStep,finishStockStep,probeTextProviderStep,recoverScheduledPublicationStep,warmPublishedAudioStep,warmPublishedGlossaryStep} from './steps';
+
+export async function publishedMediaWorkflow(date:string){
+ 'use workflow';
+ const editions=['elementary','junior','senior'] as const;
+ const summary:Record<string,{audioReady:number;glossaryWarmed:number}>={};
+ for(const edition of editions){
+  const [audio,glossary]=await Promise.all([
+   warmPublishedAudioStep(date,edition),
+   warmPublishedGlossaryStep(date,edition),
+  ]);
+  summary[edition]={audioReady:audio.ready,glossaryWarmed:glossary.warmed};
+ }
+ return {status:'done',date,summary};
+}
 
 export async function publishedPdfWorkflow(id:string,fingerprint:string){
  'use workflow';let error:string|undefined;
@@ -47,18 +61,15 @@ export async function dailyEditionWorkflow(date:string){
   const plan=await loadDailyStep(date);if(!plan.enabled)return {status:'disabled'};
   await sleep(new Date(plan.prepareAt));
   let selected:Awaited<ReturnType<typeof prepareDailyStep>>|undefined;
-  for(let check=0;check<72;check++){
-   for(let retry=0;retry<3;retry++){try{selected=await prepareDailyStep(date);break;}catch(error){if(String(error).includes('MODEL_RATE_LIMITED')&&retry<2)await sleep('1m');else if(String(error).includes('MODEL_SCHEMA_INVALID')&&retry===0)await sleep('10s');else throw error;}}
-   if(selected&&'waitingForStock' in selected){await sleep(new Date(selected.waitUntil));continue;}break;
-  }
-  if(!selected||'waitingForStock' in selected)throw Error('DAILY_PREPARATION_INCOMPLETE');if(selected.skip)return {status:'already_released_or_disabled'};
+  for(let retry=0;retry<3;retry++){try{selected=await prepareDailyStep(date);break;}catch(error){if(String(error).includes('MODEL_RATE_LIMITED')&&retry<2)await sleep('1m');else if(String(error).includes('MODEL_SCHEMA_INVALID')&&retry===0)await sleep('10s');else throw error;}}
+  if(!selected)throw Error('DAILY_PREPARATION_INCOMPLETE');if(selected.skip)return {status:'already_released_or_disabled'};
   const state=await generateEditionWorkflow(selected.id);
   if(state.status!=='needs_review'){await recordDailyFailureStep(date,state.error||'GENERATION_INCOMPLETE');return state;}
   // Publish the verified paper immediately; unfinished exercises stay private.
   // Render the final, non-preview PDFs before the publication deadline.
   const publication=await publicationStep(selected.id);
   // The configured time is the deadline. Leave one minute for workflow and DB
-  // dispatch so a ready issue is visible by noon, rather than starting then.
+  // dispatch so a ready issue is visible by the scheduled publish time.
   await sleep(new Date(Date.parse(plan.publishAt)-60000));
   await publishDailyStep(selected.id,publication);return {status:'published',id:selected.id};
  }catch(error){await recordDailyFailureStep(date,error instanceof Error?error.message:'DAILY_PUBLICATION_FAILED');throw error;}

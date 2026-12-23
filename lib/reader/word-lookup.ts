@@ -71,6 +71,7 @@ export async function lookupArticleWord(
   const result=await provider.generateStructured({
    task:'write',
    model:textModel('write'),
+   disableThinking:true,
    timeoutMs:25000,
    maxOutputTokens:320,
    schema:wordLookupSchema,

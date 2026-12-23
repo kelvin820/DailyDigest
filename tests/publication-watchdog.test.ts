@@ -5,7 +5,7 @@ import {emptyNewsPlan,newsPlanKey} from '../lib/editorial/news-config';
 import {WEB_PREFIX,type DocumentStore} from '../lib/editorial/web-store';
 import {publicationCatalog} from '../lib/publications/catalog';
 import {importReviewPacket,jobKey,saveJob,canPublishWebJob} from '../lib/editorial/web-jobs';
-const date='2026-12-07',now=Date.parse(date+'T10:00:00+08:00');
+const date='2026-12-07',now=Date.parse(date+'T07:00:00+08:00');
 class Memory implements DocumentStore{
  rows=new Map<string,unknown>();async get<T>(k:string){return structuredClone(this.rows.get(k)??null) as T|null;}async create(k:string,v:unknown){if(this.rows.has(k))return false;this.rows.set(k,structuredClone(v));return true;}async compare(k:string,n:number,v:unknown){if((this.rows.get(k) as {version:number})?.version!==n)return false;this.rows.set(k,structuredClone(v));return true;}async list<T>(p:string){return [...this.rows].filter(([k])=>k.startsWith(p)).map(([,v])=>structuredClone(v) as T);}
 }
@@ -26,7 +26,7 @@ test('watchdog never restarts a live workflow, a published issue, or an issue be
  const store=new Memory(),plan={...emptyNewsPlan(date),runId:'live'};store.rows.set(newsPlanKey(date),plan);let starts=0;
  const services={now,runStatus:async()=> 'running',start:async()=>{starts++;return 'new';}};
  assert.equal((await inspectPublication(store,date,services)).status,'running');
- assert.equal((await inspectPublication(store,date,{...services,now:Date.parse(date+'T08:00:00+08:00')})).status,'not_due');
+ assert.equal((await inspectPublication(store,date,{...services,now:Date.parse(date+'T05:00:00+08:00')})).status,'not_due');
  store.rows.set(WEB_PREFIX+'release:'+date,{version:1});assert.equal((await inspectPublication(store,date,services)).status,'published');assert.equal(starts,0);
 });
 test('watchdog recovers a failed hook once, preserves selection and limits subsequent automatic recoveries',async()=>{

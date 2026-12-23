@@ -118,7 +118,7 @@ test('an interrupted replacement is replayable and a failed daily workflow is re
  assert.deepEqual(await store.get(jobKey(id)),job);
  store.rows.set(newsPlanKey(job.issueDate),{...emptyNewsPlan(job.issueDate),jobId:id,runId:'failed-run',roundId:round.id,selectedBy:'llm',selectedIds:round.recommendedIds});
  let starts=0;
- const services={now:Date.parse(job.issueDate+'T10:00:00+08:00'),runStatus:async()=>starts?'running':'failed',start:async()=>{starts++;return 'recovery-run';}};
+ const services={now:Date.parse(job.issueDate+'T07:00:00+08:00'),runStatus:async()=>starts?'running':'failed',start:async()=>{starts++;return 'recovery-run';}};
  assert.equal((await inspectPublication(store,job.issueDate,services)).status,'recovering');assert.equal(starts,1);
  const recovered=(await store.get<WebJob>(jobKey(id)))!;
  assert.equal(recovered.status,'pending');assert.equal(recovered.storyReplacements!.length,1);assert.deepEqual(recovered.usage,job.usage);
