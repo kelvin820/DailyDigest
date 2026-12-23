@@ -56,10 +56,9 @@ export class CompatibleProvider implements TextModelProvider {
             stream: false, temperature: 0,
             ...(this.options.responseFormat === 'json_object' ? { response_format: { type: 'json_object' } } : {}),
             ...(this.options.responseFormat === 'json_schema' ? {response_format:{type:'json_schema',json_schema:{name:'dayday_'+input.task,strict:true,schema:JSON.parse(schemaText)}}}:{}),
-            ...(this.options.disableThinking || input.disableThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
-            // Ultra's hosted API explicitly documents `none`; retain the older
-            // chat-template switch for models with a different API contract.
-            ...(input.disableThinking ? { reasoning_effort: 'none' } : this.options.disableThinking&&input.model==='nvidia/nemotron-3-ultra-550b-a55b'?{reasoning_effort:'none'}:this.options.reasoningEffort?{reasoning_effort:this.options.reasoningEffort}:{}),
+            ...(this.options.disableThinking ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+            // Ultra's hosted API explicitly documents `none`; Gemini 3.x Flash-Lite supports `minimal` (never `none` or `chat_template_kwargs`).
+            ...(this.options.disableThinking&&input.model==='nvidia/nemotron-3-ultra-550b-a55b'?{reasoning_effort:'none'}:input.disableThinking?(input.model.includes('flash-lite')?{reasoning_effort:'minimal'}:{reasoning_effort:'low'}):this.options.reasoningEffort?{reasoning_effort:this.options.reasoningEffort}:{}),
             max_tokens: input.maxOutputTokens,
           }),
         });

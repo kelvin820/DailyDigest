@@ -20,7 +20,7 @@ import {quizSlot,type Question} from '../lib/learning/quiz';
 import {containsTerm,sentences} from '../lib/content/core.mjs';
 import {lookupArticleWord,normalizeLookupWord} from '../lib/reader/word-lookup';
 import {ensureArticleAudio,EDITION_TTS_CONFIG} from '../lib/media/tts';
-import {ensureWavBuffer,GoogleApiError} from '../lib/providers/google';
+import {ensureWavBuffer,GoogleApiError,GoogleProvider} from '../lib/providers/google';
 import {generateGoogleCloudSpeech,GoogleCloudTtsError,googleCloudTtsKey} from '../lib/providers/google-cloud-tts';
 import {buildAlertPayload,sendPublicationAlert} from '../lib/editorial/alerts';
 import {buildArticleShareCard} from '../components/ArticleShare';
@@ -404,6 +404,21 @@ test('Phase 3: 08:00 cadence, Taipei Times RDF feed + Taiwan Slot 1 lead, Chirp 
  assert.equal(thinkingDisabled,true);
  const doc=await getEditionGlossary(gStore,'2026-12-23','elementary');
  assert.equal(doc?.articles[art.storyId]?.desert?.contextMeaningZhHant,'沙漠');
- // Second call is cached when glossary has entries; wait: our 1-word mock + 2 vocab = 3 entries, let's ensure schema works cleanly.
  assert.ok(glossaryCalls===1);
+
+ // 6. GoogleProvider with disableThinking:true sends minimal reasoning_effort and never sends NVIDIA chat_template_kwargs.
+ let sentPayload:Record<string,unknown>={};
+ const origFetch=globalThis.fetch;
+ globalThis.fetch=(async(_url:unknown,init?:RequestInit)=>{
+  sentPayload=JSON.parse(String(init?.body||'{}'));
+  return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({ok:true})},finish_reason:'stop'}],usage:{prompt_tokens:10,completion_tokens:5}}),{status:200,headers:{'Content-Type':'application/json'}});
+ }) as typeof fetch;
+ try{
+  const gp=new GoogleProvider('test-key',{reserve:()=>({}),settle:()=>{},fail:()=>{}});
+  const {z}=await import('zod');
+  await gp.generateStructured({task:'write',model:'gemini-3.5-flash-lite',disableThinking:true,timeoutMs:5000,maxOutputTokens:300,schema:z.object({ok:z.boolean()}).strict(),system:'test',data:{}});
+  assert.equal(sentPayload.reasoning_effort,'minimal');
+  assert.equal('chat_template_kwargs' in sentPayload,false);
+  assert.equal(sentPayload.max_tokens,556);
+ }finally{globalThis.fetch=origFetch;}
 });
