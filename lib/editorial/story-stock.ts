@@ -3,7 +3,7 @@ import {editionKeys,editions,type Edition} from '../../config/editions';
 import {articleSchema,editionSchema,type ArticleView} from '../schemas/edition';
 import {reviewSchema} from '../schemas/editorial';
 import {hash} from '../pipeline/state.mjs';
-import {publishableBodyReview} from '../pipeline/story-batch';
+import {publishableBodyReview,levelDifferentiationIssues} from '../pipeline/story-batch';
 import {PDF_TEMPLATE_VERSION} from '../pdf/alternating-layout.mjs';
 import {WEB_PREFIX,changeDocument,type DocumentStore} from './web-store';
 import {jobKey,saveJob,createWebJob,canPublishWebJob,releaseKey} from './web-jobs';
@@ -137,7 +137,17 @@ export async function claimPreparedStories(store:DocumentStore,date:string,now=D
  if(claim?.jobId){const existing=await store.get<WebJob>(jobKey(claim.jobId),['editions']);if(existing?.editions.length===3)return claim.jobId;}
  let rows=await store.list<StoryStock>(prefix);
  if(!claim){
-  const pool=rows.filter(r=>!r.claimedFor&&current(r,now));if(pool.length<4)return;
+  const recentlyPublished=new Set<string>();
+  for(let offset=0;offset<7;offset++){
+   const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-offset);
+   const release=await store.get<{editions:{articles:{storyId:string}[]}[]}>(releaseKey(d.toISOString().slice(0,10)),['editions']);
+   for(const a of release?.editions?.[0]?.articles??[])recentlyPublished.add(a.storyId);
+  }
+  const pool=rows.filter(r=>{
+   if(r.claimedFor||!current(r,now)||recentlyPublished.has(r.storyId??('news-'+r.candidate.id.slice(0,24))))return false;
+   const v=r.material?.versions;
+   return !!v&&Object.keys(levelDifferentiationIssues({elementary:v.elementary.article,junior:v.junior.article,senior:v.senior.article},false)).length===0;
+  });if(pool.length<4)return;
   const selected=selectStoryMix(pool.map(r=>r.candidate),date);if(selected.length!==4)return;
   const ids=selected.map(c=>pool.find(r=>r.candidate.id===c.id)!.id);
   await store.create(claimKey,{version:1,ids,jobId:randomUUID(),roundId:randomUUID()});claim=await store.get(claimKey);

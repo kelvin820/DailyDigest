@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import type {Edition} from '../config/editions';
 import {publicationCatalog} from '../lib/publications/catalog';
-import {produceStoryBatches} from '../lib/pipeline/story-batch';
+import {produceStoryBatches,levelDifferentiationIssues} from '../lib/pipeline/story-batch';
+import {assembleNewsFact} from '../lib/editorial/news';
+import {newsSources} from '../lib/editorial/news-config';
 import {claimPreparedStories,type StoryStock} from '../lib/editorial/story-stock';
 import {canPublishWebJob,jobKey} from '../lib/editorial/web-jobs';
 import {WEB_PREFIX,type DocumentStore} from '../lib/editorial/web-store';
@@ -218,4 +220,90 @@ test('ArticleShare handles empty vocabulary without throwing, custom vocab cards
  const og=articleOgImage({image:{...base.image,kind:'generated_illustration',rendition:{webPath:`/api/editorial/assets/${sha}/web`,printPath:`/api/editorial/assets/${sha}/print`,width:1200,height:800}}},'2026-12-23');
  assert.deepEqual(og,{url:`/api/issues/2026-12-23/images/${sha}`,width:1200,height:800,alt:base.image.alt});
  assert.equal(articleOgImage({image:{...base.image,kind:'icon'}},'2026-12-23'),null);
+});
+
+test('story-batch-v1 catches cloned or flat-length three-level drafts and triggers targeted revision into distinct CEFR lengths',async()=>{
+ // 1. Deterministic check catches the exact 2026-12-23 Hon Hai & Glowing Deer clone/length failures.
+ const clonedIssues=levelDifferentiationIssues({
+  elementary:{wordCount:37,bodyParagraphs:['Hon Hai Technology Group announced that its subsidiary and Japan Kawasaki Heavy Industries have signed a memorandum to establish an AI robotics joint venture in Taiwan.','The new venture will focus on creating robots using Kawasaki technologies.']},
+  junior:{wordCount:47,bodyParagraphs:['Hon Hai Technology Group announced that its subsidiary and Japan Kawasaki Heavy Industries have signed a memorandum to establish an AI robotics joint venture in Taiwan.','The new venture will initially focus on creating standardized semi-humanoid robots using existing technologies.']},
+  senior:{wordCount:51,bodyParagraphs:['Hon Hai Technology Group announced that its subsidiary and Japan Kawasaki Heavy Industries have signed a memorandum to establish an AI robotics joint venture in Taiwan.','The new venture will initially focus on creating standardized semi-humanoid robots by utilizing Kawasaki existing industrial technologies.']},
+ },true);
+ assert.ok(clonedIssues.elementary?.length,'elementary avg sentence length >13 caught');
+ assert.ok(clonedIssues.junior?.length,'junior cloning/short length caught');
+ assert.ok(clonedIssues.senior?.length,'senior cloning/short length caught');
+
+ // 2. End-to-end: attempt 0 returns cloned/flat Junior & Senior -> attempt 1 revises ONLY Junior & Senior -> succeeds!
+ const fact=packet.facts[0],rows=new Map<string,Checkpoint>();
+ const goodElem=packet.editions.find(e=>e.edition==='elementary')!.articles[0];
+ const goodJun=packet.editions.find(e=>e.edition==='junior')!.articles[0];
+ const goodSen=packet.editions.find(e=>e.edition==='senior')!.articles[0];
+ let writeCalls=0;
+ const provider:TextModelProvider={
+  cacheIdentity:'diff-guard-test',
+  async generateStructured(req){
+   const data=req.data as {targets:Record<string,unknown>};
+   if(req.task==='review'){
+    return {data:req.schema.parse(Object.fromEntries(Object.keys(data.targets).map(e=>[e,passReview]))),usage:{input_tokens:10,output_tokens:10}};
+   }
+   writeCalls++;
+   if(writeCalls===1){
+    // Elementary is good, but Junior & Senior are cloned short copies.
+    const dup=['Scientists studied the special Atacama desert flowers after rare heavy rain fell across the dry region in northern Chile.','The colorful plants bloomed quickly across wide open hills.'];
+    return {data:req.schema.parse({
+     elementary:{headline:goodElem.headline,body_paragraphs:goodElem.bodyParagraphs,vocabulary:goodElem.vocabulary},
+     junior:{headline:goodJun.headline,body_paragraphs:dup,vocabulary:[]},
+     senior:{headline:goodSen.headline,body_paragraphs:dup,vocabulary:[]},
+    }),usage:{input_tokens:20,output_tokens:40}};
+   }
+   // Attempt 1 receives only junior & senior (elementary was already accepted!) and writes distinct progressive editions.
+   assert.deepEqual(Object.keys(data.targets).sort(),['junior','senior']);
+   return {data:req.schema.parse({
+    junior:{headline:goodJun.headline,body_paragraphs:goodJun.bodyParagraphs,vocabulary:goodJun.vocabulary},
+    senior:{headline:goodSen.headline,body_paragraphs:goodSen.bodyParagraphs,vocabulary:goodSen.vocabulary},
+   }),usage:{input_tokens:20,output_tokens:40}};
+  },
+ };
+ const store={get:async(k:string)=>rows.get(k),set:async(k:string,v:unknown)=>{rows.set(k,structuredClone(v) as Checkpoint);}};
+ const out=await produceStoryBatches({facts:[fact],issueDate:packet.issueDate,revision:1,provider,store,writerModel:'w',reviewerModel:'r',prepareStoryId:fact.story_id});
+ assert.equal(writeCalls,2);
+ assert.equal(out.reviews.length,3);
+});
+
+test('assembleNewsFact retains up to 5 layered claims within 180 quoted words and claimPreparedStories skips recently published stories',async()=>{
+ const quotes=[
+  'Engineers in Taipei unveiled a solar-powered water filter designed for remote mountain villages across the island.',
+  'The compact device uses layered ceramic membranes to remove sediment and bacteria without requiring grid electricity.',
+  'Field trials in three rural schools ran for six months and supplied clean drinking water for two hundred students daily.',
+  'Local technicians reported that each unit costs roughly one third less to maintain than diesel-powered pumping systems.',
+  'Researchers cautioned that winter cloud cover can reduce daily output by twenty percent during long rainy weeks.',
+ ];
+ const read={text:quotes.join(' '),url:'https://www.bbc.com/news/layered-test',author:'',readAt:new Date().toISOString(),source:newsSources[0]};
+ const cand={id:'layered-cand-1',sourceId:'bbc-world',publisher:'BBC',title:'Solar water filter',url:read.url,publishedAt:new Date().toISOString(),excerpt:'Solar water filter',category:'technology' as const};
+ const fact=assembleNewsFact(cand,read,{
+  claims:quotes.map((q,i)=>({text:`Fact claim ${i+1} about solar water filters.`,quote:q,core:i===0,status:'reported' as const})),
+  eventDate:null,uncertainties:['Winter cloud cover reduces output'],sensitivity:'low' as const,
+ });
+ assert.equal(fact.claims.length,5);
+ assert.equal(fact.claims.filter(c=>c.must_keep).length,1);
+
+ // claimPreparedStories skips any stock story already published in the last 7 days.
+ const prior=process.env.LLM_API_KEY;process.env.LLM_API_KEY='test-no-network';
+ try{
+  const store=new MemoryStore(),today='2026-12-26';
+  for(let i=0;i<4;i++){
+   const f=structuredClone(packet.facts[i]);f.story_id='news-dupcheck-'+i;
+   const versions=Object.fromEntries(packet.editions.map(e=>{
+    const a=structuredClone(e.articles[i]),r=packet.reviews.find(x=>x.storyId===a.storyId&&x.edition===e.edition)!;
+    return [e.edition,{article:{...a,storyId:f.story_id,image:{...a.image,kind:'generated_illustration' as const}},review:Object.fromEntries(Object.entries(r).filter(([field])=>!['storyId','edition'].includes(field)))}];
+   })) as unknown as NonNullable<StoryStock['material']>['versions'];
+   const material={fact:f,versions},at=new Date().toISOString();
+   const item:StoryStock={version:1,id:'dupstock-'+i,jobId:randomUUID(),storyId:f.story_id,candidate:{id:'dupcheck-'+i,sourceId:'bbc-world',publisher:'BBC '+i,title:'Story '+i,url:'https://www.bbc.com/news/d-'+i,publishedAt:at,excerpt:'Verified',category:['world','science','culture','technology'][i] as 'world',eventKey:'ev-d-'+i,score:90-i},status:'ready',createdAt:at,preparedAt:at,material,materialHash:hash(material)};
+   store.rows.set(WEB_PREFIX+'story-stock:'+item.id,item);
+  }
+  // Mark story 0 as already published 3 days ago (2026-12-23).
+  store.rows.set(WEB_PREFIX+'release:2026-12-23',{version:1,editions:[{articles:[{storyId:'news-dupcheck-0'}]}]});
+  const claimed=await claimPreparedStories(store,today);
+  assert.equal(claimed,undefined,'only 3 unpublished stock stories remain, so claim waits instead of republishing duplicate');
+ }finally{if(prior===undefined)delete process.env.LLM_API_KEY;else process.env.LLM_API_KEY=prior;}
 });
