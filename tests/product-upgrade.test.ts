@@ -21,6 +21,7 @@ import {ensureWavBuffer,GoogleApiError} from '../lib/providers/google';
 import {buildAlertPayload,sendPublicationAlert} from '../lib/editorial/alerts';
 import {buildArticleShareCard} from '../components/ArticleShare';
 import {makeCustomCard} from '../lib/reader/learning';
+import {createBackfill} from '../lib/editorial/backfill';
 import {articleOgImage} from '../lib/site-url';
 
 const packet=publicationCatalog.packets.find(p=>p.id==='2026-11-19-r5')!;
@@ -306,4 +307,11 @@ test('assembleNewsFact retains up to 5 layered claims within 180 quoted words an
   const claimed=await claimPreparedStories(store,today);
   assert.equal(claimed,undefined,'only 3 unpublished stock stories remain, so claim waits instead of republishing duplicate');
  }finally{if(prior===undefined)delete process.env.LLM_API_KEY;else process.env.LLM_API_KEY=prior;}
+
+ // createBackfill supports explicit multi-day custom backfill lists up to 14 days with scaled limits.
+ const bStore=new MemoryStore(),dates=Array.from({length:11},(_,i)=>`2026-12-${String(12+i).padStart(2,'0')}`);
+ const campaign=await createBackfill(bStore,randomUUID(),'2026-12-23',dates);
+ assert.deepEqual(campaign.dates,dates);
+ assert.equal(campaign.reports.length,11);
+ assert.ok(campaign.limits.images>=132);
 });

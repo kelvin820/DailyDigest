@@ -11,10 +11,10 @@ export const metadata:Metadata={
   default:'Daily Digest by DayDay',
   template:'%s | Daily Digest by DayDay',
  },
- description:'每三天四篇世界新聞，國小 A1、國中 A2、高中 B1 三種英文分級閱讀，搭配原創插畫、點字查詞、AI 自然語音與閱讀測驗。',
+ description:'每天四篇世界新聞，國小 A1、國中 A2、高中 B1 三種英文分級閱讀，搭配原創插畫、點字查詞、AI 自然語音與閱讀測驗。',
  openGraph:{
   title:'Daily Digest by DayDay',
-  description:'每三天四篇世界新聞，國小 A1、國中 A2、高中 B1 三種英文分級閱讀。',
+  description:'每天四篇世界新聞，國小 A1、國中 A2、高中 B1 三種英文分級閱讀。',
   siteName:'Daily Digest by DayDay',
   type:'website',
   locale:'zh_TW',
@@ -22,7 +22,7 @@ export const metadata:Metadata={
  twitter:{
   card:'summary_large_image',
   title:'Daily Digest by DayDay',
-  description:'每三天四篇世界新聞，國小 A1、國中 A2、高中 B1 三種英文分級閱讀。',
+  description:'每天四篇世界新聞，國小 A1、國中 A2、高中 B1 三種英文分級閱讀。',
  },
  ...(process.env.VERCEL_ENV==='preview'?{robots:{index:false,follow:false}}:{}),
 };

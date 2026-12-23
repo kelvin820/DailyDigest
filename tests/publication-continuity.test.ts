@@ -24,10 +24,11 @@ function published(store:Memory,date:string){
  store.rows.set(releaseKey(date),{version:1,issueDate:date,releasedAt:date+'T03:59:00Z',pdfs:[],editions:packet.editions.map(e=>({...e,issueDate:date,articles:e.articles.map(a=>({...a,image:{...a.image,kind:'generated_illustration'}}))}))});
 }
 
-test('previous issue dates cross month/year boundaries and preserve the historical daily calendar',()=>{
+test('previous issue dates cross month/year boundaries and preserve the historical trial window',()=>{
  assert.equal(previousPublicationDate('2026-12-22'),'2026-12-20');
  assert.equal(previousPublicationDate('2027-01-01'),'2027-01-01');
- assert.equal(previousPublicationBefore('2027-01-01'),'2026-12-29');
+ assert.equal(previousPublicationBefore('2027-01-01'),'2026-12-31');
+ assert.equal(previousPublicationBefore('2026-12-23'),'2026-12-20');
  assert.equal(previousPublicationBefore('2026-12-07'),'2026-12-06');
  assert.throws(()=>previousPublicationDate('2026-02-30'));
 });

@@ -38,7 +38,7 @@ export async function drawShareCard(data:ShareCard){
    ctx.fillStyle='#20201e';block(ctx,data.word.meaning,64,869,952,30,2,sans);
   }else{
    ctx.fillStyle=conf.accent;ctx.font=`30px ${serif}`;ctx.fillText('A little reading. A wider world.',64,826);
-   ctx.fillStyle='#20201e';ctx.font=`24px ${sans}`;ctx.fillText('每三天四篇世界故事 · 三種英文程度',64,882);
+   ctx.fillStyle='#20201e';ctx.font=`24px ${sans}`;ctx.fillText('每天四篇世界故事 · 三種英文程度',64,882);
   }
  }
  rule(967);ctx.font=`25px ${sans}`;ctx.fillText('Daily Digest by DayDay',64,990);

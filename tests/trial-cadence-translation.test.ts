@@ -16,10 +16,10 @@ class Memory implements DocumentStore{
  async compare<T extends {version:number}>(key:string,version:number,value:T){if(this.rows.get(key)?.version!==version)return false;this.rows.set(key,structuredClone(value));return true;}
  async list<T>(prefix:string){return [...this.rows].filter(([key])=>key.startsWith(prefix)).map(([,v])=>structuredClone(v) as T);}
 }
-test('three-day cadence crosses months and years without resetting and preserves historical daily issues',()=>{
- for(const date of ['2026-12-08','2026-12-11','2026-12-14','2026-12-17','2026-12-29','2027-01-01','2027-01-04'])assert.equal(isPublicationDate(date),true,date);
- for(const date of ['2026-12-09','2026-12-10','2026-12-12','2026-12-31','2027-01-02'])assert.equal(isPublicationDate(date),false,date);
- assert.equal(isPublicationDate('2026-12-07'),true);assert.equal(nextPublicationDate('2026-12-09'),'2026-12-11');assert.equal(nextPublicationAfter('2026-12-11'),'2026-12-14');assert.throws(()=>nextPublicationDate('2026-02-30'));
+test('three-day trial window is preserved and daily cadence resumes from 2026-12-23 across year boundary',()=>{
+ for(const date of ['2026-12-08','2026-12-11','2026-12-14','2026-12-17','2026-12-20','2026-12-23','2026-12-24','2026-12-31','2027-01-01','2027-01-02'])assert.equal(isPublicationDate(date),true,date);
+ for(const date of ['2026-12-09','2026-12-10','2026-12-12','2026-12-22'])assert.equal(isPublicationDate(date),false,date);
+ assert.equal(isPublicationDate('2026-12-07'),true);assert.equal(nextPublicationDate('2026-12-09'),'2026-12-11');assert.equal(nextPublicationAfter('2026-12-11'),'2026-12-14');assert.equal(nextPublicationAfter('2026-12-23'),'2026-12-24');assert.throws(()=>nextPublicationDate('2026-02-30'));
 });
 test('one publication is prepared a day ahead; off-days do not select, generate or trigger false deadline alerts',async()=>{
  const store=new Memory(),plan=await scheduledPlan(store,'2026-12-11');

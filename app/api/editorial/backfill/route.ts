@@ -12,11 +12,11 @@ export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function POST(req:Request){try{
  editorOrigin(req);
- const input=z.object({action:z.enum(['start','status','resume','pause']),id:z.uuid(),asOfDate:z.iso.date().optional()}).strict().parse(await requestBody(req));
+ const input=z.object({action:z.enum(['start','status','resume','pause']),id:z.uuid(),asOfDate:z.iso.date().optional(),dates:z.array(z.iso.date()).min(1).max(14).optional()}).strict().parse(await requestBody(req));
  const cron=process.env.CRON_SECRET?.trim(),reader=input.action==='status'&&cron&&equalSecret(req.headers.get('authorization')||'','Bearer '+cron);
  if(!reader&&!validSetupAuthorization(req.headers.get('authorization')))await requireEditor();
  const store=documentStore();
- if(input.action==='start'){const campaign=await createBackfill(store,input.id,input.asOfDate),runId=await startBackfill(store,campaign.id);return json({id:campaign.id,dates:campaign.dates,runId,limits:campaign.limits});}
+ if(input.action==='start'){const campaign=await createBackfill(store,input.id,input.asOfDate,input.dates),runId=await startBackfill(store,campaign.id);return json({id:campaign.id,dates:campaign.dates,runId,limits:campaign.limits});}
  const campaign=await store.get<BackfillCampaign>(campaignKey(input.id));if(!campaign)throw Error('NOT_FOUND');
  if(input.action==='pause'||input.action==='resume'){
   if(campaign.runId){const run=getRun(campaign.runId),status=await run.status;if(status==='running'||status==='pending')await run.cancel();}

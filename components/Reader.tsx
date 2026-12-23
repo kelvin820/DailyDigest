@@ -71,7 +71,7 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <header className="masthead">
       <div className="masthead-top">
         <span>THE WORLD, A LITTLE EVERY DAY.</span>
-        <span>{issue.isDemo?'SAMPLE ISSUE':issue.reviewCopy?'PREVIEW EDITION':'每三天一期 · 試營業'}</span>
+        <span>{issue.isDemo?'SAMPLE ISSUE':issue.reviewCopy?'PREVIEW EDITION':'每日出刊 · 中午 12:00'}</span>
       </div>
       <h1>{issue.edition==='senior'?'DAILY DIGEST':<span className="masthead-wordmark">DAILY DIGEST</span>}</h1>
       <div className="dateline">
@@ -153,7 +153,7 @@ export function Reader({issue,scope,currentDate,storyId}:{issue:EditionView;scop
     <div className="end-note">
       <span>✦</span>
       <h2>{read.length===count?'本期的'+cn+'則，讀完了！':'A little reading. A wider world.'}</h2>
-      <p>{read.length===count?`辛苦了！下一期 ${nextDate} 中午 12:00 見，也可以先複習生詞。`:'每三天四篇世界新聞，用適合你的英文認識世界。'}</p>
+      <p>{read.length===count?`辛苦了！下一期 ${nextDate} 中午 12:00 見，也可以先複習生詞。`:'每天四篇世界新聞，用適合你的英文認識世界。'}</p>
     </div>
 
     <VocabularyNotebook key={scope+':'+profile} state={learning} today={today} onBegin={progress.beginReview} onAnswer={progress.answerReview} onRemove={progress.removeWord}/>

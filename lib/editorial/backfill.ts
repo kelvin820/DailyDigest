@@ -10,12 +10,15 @@ export type BackfillReport={date:string;status:'pending'|'generating'|'published
 export type BackfillCampaign={version:number;id:string;createdAt:string;status:'running'|'complete'|'needs_attention'|'cancelled';dates:string[];settings:NewsSettings;limits:{calls:number;tokens:number;images:number;usd:number};jobs:Record<string,string>;rounds:Record<string,string>;reports:BackfillReport[];runId?:string;attempt?:number};
 export const campaignKey=(id:string)=>WEB_PREFIX+'backfill:'+z.uuid().parse(id);
 export function previousSevenDays(today=taipeiDate()){const start=Date.parse(today+'T00:00:00+08:00');return Array.from({length:7},(_,i)=>new Date(start-(7-i)*86400000+8*3600000).toISOString().slice(0,10));}
-export async function createBackfill(store:DocumentStore,id:string,asOfDate=taipeiDate()){
+export async function createBackfill(store:DocumentStore,id:string,asOfDate=taipeiDate(),customDates?:string[]){
  const key=campaignKey(id),old=await store.get<BackfillCampaign>(key);if(old)return old;
  z.iso.date().parse(asOfDate);if(asOfDate>taipeiDate())throw Error('FUTURE_ISSUE_DATE');
- const windowKey=WEB_PREFIX+'backfill-window:'+asOfDate,window=await store.get<{version:number;id:string}>(windowKey);if(window&&window.id!==id)throw Error('BACKFILL_ALREADY_EXISTS');
+ const dates=customDates?.length?[...new Set(z.array(z.iso.date()).min(1).max(14).parse(customDates))].sort():previousSevenDays(asOfDate);
+ if(dates.some(d=>d>asOfDate))throw Error('FUTURE_ISSUE_DATE');
+ const windowKey=WEB_PREFIX+'backfill-window:'+asOfDate+(customDates?.length?':'+hash(dates).slice(0,12):''),window=await store.get<{version:number;id:string}>(windowKey);if(window&&window.id!==id)throw Error('BACKFILL_ALREADY_EXISTS');
  if(!window&&!await store.create(windowKey,{version:1,id}))throw Error('BACKFILL_ALREADY_EXISTS');
- const dates=previousSevenDays(asOfDate),row:BackfillCampaign={version:1,id,createdAt:new Date().toISOString(),status:'running',dates,settings:structuredClone(defaultNewsSettings),limits:{calls:420,tokens:2_000_000,images:112,usd:(Number(process.env.DAILY_BUDGET_USD)||2)*7},jobs:{},rounds:{},reports:dates.map(date=>({date,status:'pending'}))};
+ const span=Math.max(7,dates.length);
+ const row:BackfillCampaign={version:1,id,createdAt:new Date().toISOString(),status:'running',dates,settings:structuredClone(defaultNewsSettings),limits:{calls:Math.max(420,span*40),tokens:Math.max(2_000_000,span*150_000),images:Math.max(112,span*12),usd:(Number(process.env.DAILY_BUDGET_USD)||2)*span},jobs:{},rounds:{},reports:dates.map(date=>({date,status:'pending'}))};
  if(!await store.create(key,row))return (await store.get<BackfillCampaign>(key))!;return row;
 }
 export async function authorizedBackfill(store:DocumentStore,id:string,date:string){const grant=await store.get<BackfillCampaign>(campaignKey(id));if(!grant||grant.status!=='running'||!grant.dates.includes(date))throw Error('BACKFILL_NOT_AUTHORIZED');return grant;}
@@ -43,7 +46,7 @@ export async function prepareBackfillDay(store:DocumentStore,id:string,date:stri
   if(ledger?.reservations.some(r=>r.jobId===job.id&&['reserved','unknown'].includes(r.status)&&!r.acknowledgedAt))throw Error('USAGE_RECONCILIATION_REQUIRED');
   if(job.activeStep&&job.error!=='MODEL_SCHEMA_INVALID')throw Error('USAGE_RECONCILIATION_REQUIRED');
   const {refreshNewsRound}=await import('./news'),{newsRoundKey}=await import('./news-config');
-  const round=await refreshNewsRound(store,date,randomUUID(),{historical:true,settings:grant.settings,campaignId:id,minSourceDate:grant.dates[0]});
+  const round=await refreshNewsRound(store,date,randomUUID(),{historical:true,compact:true,settings:grant.settings,campaignId:id,minSourceDate:grant.dates[0]});
   if(job.input.kind!=='news')throw Error('INVALID_BACKFILL_JOB');
   const old=await store.get<import('./news-config').NewsRound>(newsRoundKey(job.input.roundId));
   const all=[...(job.intakeCandidates??[]),...(old?.candidates??[]),...round.candidates];
@@ -54,10 +57,10 @@ export async function prepareBackfillDay(store:DocumentStore,id:string,date:stri
   await (await import('./web-jobs')).saveJob(store,job);return job.id;
  }
  const {refreshNewsRound}=await import('./news');
- const round=await refreshNewsRound(store,date,grant.rounds[date]||randomUUID(),{historical:true,settings:grant.settings,campaignId:id,minSourceDate:grant.dates[0]});
+ const round=await refreshNewsRound(store,date,grant.rounds[date]||randomUUID(),{historical:true,compact:true,settings:grant.settings,campaignId:id,minSourceDate:grant.dates[0]});
  await changeDocument<BackfillCampaign>(store,campaignKey(id),()=>{throw Error('NOT_FOUND');},r=>{r.rounds[date]=round.id;});
  const {createWebJob}=await import('./web-jobs'),jobId=randomUUID();
- await createWebJob(store,jobId,{kind:'news',issueDate:date,roundId:round.id,sourceIds:round.recommendedIds,direction:grant.settings.direction,imageGeneration:true,autoSelect:true,campaignId:id});
+ await createWebJob(store,jobId,{kind:'news',issueDate:date,roundId:round.id,sourceIds:round.recommendedIds,direction:grant.settings.direction,imageGeneration:true,autoSelect:true,campaignId:id,learningVersion:'quiz-v1'});
  await changeDocument<BackfillCampaign>(store,campaignKey(id),()=>{throw Error('NOT_FOUND');},r=>{r.jobs[date]=jobId;r.reports=r.reports.map(p=>p.date===date?{date,status:'generating',jobId}:p);});return jobId;
 }
 export async function reportBackfillDay(store:DocumentStore,id:string,date:string,error?:string){

@@ -29,11 +29,11 @@ export function ReadingStatus({
       </div>
     </div>
     {complete&&completionAt&&<time className="reading-complete-time" dateTime={completionAt}>完成於 {new Date(completionAt).toLocaleString('zh-TW')}</time>}
-    {isRestDay&&<div className="rest-day-card">
-      <strong>非出刊日 · 30 秒複習挑戰</strong>
+    {(dueCount>0||isRestDay)&&<div className="rest-day-card">
+      <strong>30 秒複習挑戰</strong>
       {dueCount>0?<span>今天有 {dueCount} 個到期生詞等你翻牌。<a href="#vocab-title">立即複習 →</a></span>:
-        !complete&&continueHref?<span>距離下期出刊前，先把本期剩下 {remaining} 篇讀完吧。<a href={continueHref}>繼續閱讀 →</a></span>:
-        <span>本期已全部讀完！可以翻翻<a href="#vocab-title">生詞本</a>或到<Link href="/issues">出刊日曆</Link>挑一篇舊聞。</span>}
+        !complete&&continueHref?<span>先把這期剩下 {remaining} 篇讀完，順手累積連續天數吧。<a href={continueHref}>繼續閱讀 →</a></span>:
+        <span>這期已全部讀完！可以翻翻<a href="#vocab-title">生詞本</a>或到<Link href="/issues">出刊日曆</Link>挑一篇舊聞。</span>}
     </div>}
   </section>;
 }
