@@ -104,7 +104,9 @@ export async function warmEditionGlossary(
  if(!missing.length)return {status:'ready' as const,warmed:0,total:articles.length};
  if(!options.provider&&!textConfigured())return {status:'skipped' as const,warmed:0,total:articles.length};
  const day=taipeiDate(new Date(options.now??Date.now()));
- const provider=options.provider??createTextProvider((name,model)=>webBudget(store,`glossary:${date}:${edition}`,async()=>{},day,undefined,name,model));
+ // Use json_object mode for large multi-word arrays so Gemini's json_schema FSM limit never triggers HTTP 400;
+ // Zod still strictly validates every single field on parse.
+ const provider=options.provider??createTextProvider((name,model)=>webBudget(store,`glossary:${date}:${edition}`,async()=>{},day,undefined,name,model),{responseFormat:'json_object'});
  const built:Record<string,ArticleGlossaryMap>={};
  let warmed=0;
  // Run 2 articles at a time to stay fast and gentle on rate limits.

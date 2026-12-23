@@ -17,7 +17,7 @@ export function textModel(task:'select'|'write'|'review'='write'){
 }
 export type TextRoute={provider:TextProviderName;model:string;fallback:boolean};
 export function createTextProvider(budgetFor:(provider:TextProviderName,model?:string)=>BudgetPort,options:{
- onInvalidReply?:(reply:InvalidStructuredReply)=>Promise<void>;onRoute?:(route:TextRoute)=>Promise<void>|void;forceFallback?:boolean;
+ onInvalidReply?:(reply:InvalidStructuredReply)=>Promise<void>;onRoute?:(route:TextRoute)=>Promise<void>|void;forceFallback?:boolean;responseFormat?:'json_object'|'json_schema';
 }={}):TextModelProvider{
  const config=textConfiguration(),backup:TextProviderName=config.primary==='google'?'nvidia':'google';
  return {cacheIdentity:JSON.stringify({contract:'routed-text-v1',primary:config.primary,googleModel:config.googleModel,nvidiaModel:config.nvidiaModel}),
@@ -26,7 +26,7 @@ export function createTextProvider(budgetFor:(provider:TextProviderName,model?:s
     if(!usable(config.keys[provider]))throw Error(provider==='google'?'GEMINI_NOT_CONFIGURED':'LLM_NOT_CONFIGURED');
     const model=provider==='google'?(GOOGLE_TEXT_MODELS.some(model=>model===request.model)?request.model:config.googleModel):(request.model.startsWith('gemini-')?config.nvidiaModel:request.model);
     await options.onRoute?.({provider,model,fallback});
-    const settings={maxFormatRepairs:0,responseFormat:'json_schema' as const,onInvalidReply:options.onInvalidReply};
+    const settings={maxFormatRepairs:0,responseFormat:options.responseFormat??('json_schema' as const),onInvalidReply:options.onInvalidReply};
     const instance=provider==='google'?new GoogleProvider(config.keys.google!,budgetFor(provider,model),settings):new NvidiaProvider(config.keys.nvidia!,budgetFor(provider,model),options.onInvalidReply,settings);
     return instance.generateStructured({...request,model});
    };

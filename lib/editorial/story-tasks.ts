@@ -33,6 +33,7 @@ export async function collectStoryTasks(store:DocumentStore,id:string){
   for(const key of ['calls','inputTokens','outputTokens'] as const)job.usage[key]+=child.usage[key]-old[key];
   job.storyTaskUsage[child.id]=structuredClone(child.usage);
   for(const [key,value] of Object.entries(child.checkpoints)){
+   if(key.startsWith('archived:'))continue;
    if(value.outputHash!==hash(value.output))throw Error('CHECKPOINT_CHANGED');
    job.checkpoints[key]=structuredClone(value);
   }

@@ -191,7 +191,7 @@ export async function advanceWebJob(store:DocumentStore,id:string,options:Worker
    catch(error){metric.status='failed';metric.error=error instanceof Error?error.message.slice(0,120):'MODEL_FAILED';throw error;}
    finally{metric.endedAt=new Date().toISOString();metric.responses=job.usage.calls-before;}
   }};
-  const checkpoint=async(key:string,value:Checkpoint)=>{const previous=job.checkpoints[key];if(previous&&previous.outputHash!==value.outputHash)job.checkpoints['archived:'+key+':'+previous.outputHash]=previous;job.checkpoints[key]=value;job.activeStep=null;event(job,'完成 '+key);if(job.storyStock&&calls>0)job.waitUntil=Date.now()+60000;if(!key.includes(':accepted:'))await saveJob(store,job);};
+  const checkpoint=async(key:string,value:Checkpoint)=>{const previous=job.checkpoints[key];if(previous&&previous.outputHash!==value.outputHash)job.checkpoints['archived:'+key+':'+previous.outputHash]=previous;job.checkpoints[key]=structuredClone(value);job.activeStep=null;event(job,'完成 '+key);if(job.storyStock&&calls>0)job.waitUntil=Date.now()+60000;if(!key.includes(':accepted:'))await saveJob(store,job);};
   if(job.quizRequest){
    const request=job.quizRequest,slot=quizSlot(request.edition,request.storyId),quiz=job.quizzes?.[slot],article=job.editions.find(e=>e.edition===request.edition)?.articles.find(a=>a.storyId===request.storyId);
    if(!article||!quiz)throw Error('QUIZ_SOURCE_CHANGED');

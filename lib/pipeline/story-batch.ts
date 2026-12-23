@@ -195,9 +195,9 @@ export async function produceStoryBatches(options:{facts:WebFact[];issueDate:str
      }
     }
    }
-   // Persist the next attempt before yielding. A resumed worker only revisits
-   // failed editions and reuses paid write/review checkpoints.
-   const output={...state,attempt:state.attempt+1};
+   // Persist the next attempt before yielding. Clone nested state so later
+   // attempts cannot mutate archived checkpoint outputs in place.
+   const output=structuredClone({...state,attempt:state.attempt+1});
    await store.set(stateKey,{status:'success',inputHash,output,outputHash:hash(output)});
   }
   const missing=editionKeys.find(e=>!accepted.has(e));if(missing)throw Error(`NEEDS_REVIEW:${fact.story_id}:${missing}`);
