@@ -18,6 +18,7 @@ import {containsTerm,sentences} from '../lib/content/core.mjs';
 import {lookupArticleWord,normalizeLookupWord} from '../lib/reader/word-lookup';
 import {ensureArticleAudio} from '../lib/media/tts';
 import {ensureWavBuffer,GoogleApiError} from '../lib/providers/google';
+import {generateGoogleCloudSpeech,GoogleCloudTtsError,googleCloudTtsKey} from '../lib/providers/google-cloud-tts';
 import {buildAlertPayload,sendPublicationAlert} from '../lib/editorial/alerts';
 import {buildArticleShareCard} from '../components/ArticleShare';
 import {makeCustomCard} from '../lib/reader/learning';
@@ -314,4 +315,31 @@ test('assembleNewsFact retains up to 5 layered claims within 180 quoted words an
  assert.deepEqual(campaign.dates,dates);
  assert.equal(campaign.reports.length,11);
  assert.ok(campaign.limits.images>=132);
+});
+
+test('Google Cloud TTS provider encodes MP3 requests, clamps speakingRate, and classifies API errors safely',async()=>{
+ assert.equal(googleCloudTtsKey({GOOGLE_CLOUD_TTS_API_KEY:'gcp-key',GEMINI_API_KEY:'gem-key'}),'gcp-key');
+ assert.equal(googleCloudTtsKey({GOOGLE_CLOUD_TTS_API_KEY:'[SENSITIVE]',GEMINI_API_KEY:'gem-key'}),'gem-key');
+ assert.equal(googleCloudTtsKey({GEMINI_API_KEY:'[SENSITIVE]'}),'');
+
+ let seenBody='';
+ const mp3Bytes=Buffer.from('ID3-demo-mp3-audio-payload');
+ const okFetcher=(async(_url:unknown,init?:RequestInit)=>{
+  seenBody=String(init?.body||'');
+  return new Response(JSON.stringify({audioContent:mp3Bytes.toString('base64')}),{status:200,headers:{'Content-Type':'application/json'}});
+ }) as typeof fetch;
+ const out=await generateGoogleCloudSpeech('test-key',{text:'Hello Taiwan.',voice:'en-US-Chirp3-HD-Kore',speakingRate:0.9},okFetcher);
+ assert.equal(out.contentType,'audio/mpeg');
+ assert.equal(out.voice,'en-US-Chirp3-HD-Kore');
+ assert.deepEqual(out.bytes,mp3Bytes);
+ assert.ok(seenBody.includes('"speakingRate":0.9'));
+ assert.ok(seenBody.includes('"audioEncoding":"MP3"'));
+
+ const disabledFetcher=(async()=>new Response(JSON.stringify({
+  error:{status:'PERMISSION_DENIED',message:'Cloud Text-to-Speech API has not been used in project 123',details:[{reason:'SERVICE_DISABLED'}]},
+ }),{status:403,headers:{'Content-Type':'application/json'}})) as typeof fetch;
+ await assert.rejects(
+  ()=>generateGoogleCloudSpeech('test-key',{text:'Hello',voice:'en-US-Chirp3-HD-Kore'},disabledFetcher),
+  (err:unknown)=>err instanceof GoogleCloudTtsError&&err.message==='GCP_TTS_SERVICE_DISABLED'&&err.diagnostic.serviceDisabled,
+ );
 });
